@@ -1,0 +1,451 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+import {
+    getAuth,
+    GoogleAuthProvider,
+    onAuthStateChanged,
+    signInWithPopup,
+    signOut
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+import {
+    getDatabase,
+    limitToLast,
+    off,
+    onChildAdded,
+    onChildRemoved,
+    onValue,
+    push,
+    query,
+    ref,
+    remove,
+    serverTimestamp,
+    set,
+    update
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-database.js";
+
+const firebaseConfig = {
+    apiKey: "AIzaSyABNZQgmI3ipEpMuwxsXWoyTGyMHnmnxMs",
+    authDomain: "mychatapp-int.firebaseapp.com",
+    databaseURL: "https://mychatapp-int-default-rtdb.firebaseio.com",
+    projectId: "mychatapp-int",
+    storageBucket: "mychatapp-int.firebasestorage.app",
+    messagingSenderId: "36628387977",
+    appId: "1:36628387977:web:46ccf92b260193381f8e58"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const provider = new GoogleAuthProvider();
+const database = getDatabase(app);
+
+const loginBtn = document.getElementById("login-btn");
+const userInfo = document.getElementById("user-info");
+const messageInput = document.getElementById("message-input");
+const sendBtn = document.getElementById("send-btn");
+const chatBox = document.getElementById("chat-box");
+const conversationList = document.getElementById("conversation-list");
+const addContactOpen = document.getElementById("add-contact-open");
+const addContactModal = document.getElementById("add-contact-modal");
+const addContactForm = document.getElementById("add-contact-form");
+const contactEmail = document.getElementById("contact-email");
+const contactStatus = document.getElementById("contact-status");
+const addContactSubmit = document.getElementById("add-contact-submit");
+const chatTitle = document.getElementById("chat-title");
+const chatStatus = document.getElementById("chat-status");
+const chatAvatar = document.getElementById("chat-avatar");
+const headerTag = document.getElementById("header-tag");
+const backToChats = document.getElementById("back-to-chats");
+
+let currentUser = null;
+let selectedChat = { type: "community", chatId: null, name: "Linker Community" };
+let activeCommunityListener = null;
+let activePrivateListener = null;
+let activePrivateRemovedListener = null;
+
+function initials(name) {
+    if (!name) return "L";
+    return name.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase();
+}
+
+function makeWelcome(title, description) {
+    chatBox.replaceChildren();
+    const welcome = document.createElement("div");
+    welcome.className = "welcome-message";
+
+    const icon = document.createElement("span");
+    icon.className = "welcome-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "✦";
+
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+
+    const text = document.createElement("p");
+    text.textContent = description;
+
+    const note = document.createElement("span");
+    note.className = "encryption-note";
+    note.id = "welcome-note-text";
+    note.textContent = currentUser ? "You’re signed in and ready to chat" : "Sign in to join the conversation";
+
+    welcome.append(icon, heading, text, note);
+    chatBox.append(welcome);
+}
+
+function renderCommunityItem() {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "conversation-item";
+    item.dataset.chatType = "community";
+
+    const avatar = document.createElement("span");
+    avatar.className = "conversation-avatar community-avatar";
+    avatar.textContent = "L";
+
+    const details = document.createElement("span");
+    details.className = "conversation-details";
+    details.innerHTML = '<span class="conversation-name">Linker Community</span><span class="conversation-preview">Tap to open the community chat</span>';
+
+    item.append(avatar, details);
+    item.addEventListener("click", () => openCommunityChat());
+    return item;
+}
+
+function renderConversationList(contacts) {
+    conversationList.replaceChildren(renderCommunityItem());
+
+    Object.entries(contacts || {}).forEach(([uid, contact]) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "conversation-item";
+        item.dataset.chatType = "private";
+        item.dataset.chatId = uid;
+
+        const avatar = document.createElement("span");
+        avatar.className = "conversation-avatar";
+        avatar.textContent = initials(contact.name || contact.email);
+
+        const details = document.createElement("span");
+        details.className = "conversation-details";
+
+        const name = document.createElement("span");
+        name.className = "conversation-name";
+        name.textContent = contact.name || contact.email;
+
+        const preview = document.createElement("span");
+        preview.className = "conversation-preview";
+        preview.textContent = contact.email;
+
+        details.append(name, preview);
+        item.append(avatar, details);
+        item.addEventListener("click", () => openPrivateChat(uid, contact));
+        conversationList.append(item);
+    });
+
+    updateActiveConversation();
+}
+
+function updateActiveConversation() {
+    conversationList.querySelectorAll(".conversation-item").forEach(item => {
+        const isActive = selectedChat.type === "community"
+            ? item.dataset.chatType === "community"
+            : item.dataset.chatType === "private" && item.dataset.chatId === selectedChat.chatId;
+        item.classList.toggle("active", isActive);
+    });
+}
+
+function stopChatListeners() {
+    if (activeCommunityListener) {
+        off(activeCommunityListener);
+        activeCommunityListener = null;
+    }
+    if (activePrivateListener) {
+        off(activePrivateListener);
+        activePrivateListener = null;
+    }
+    if (activePrivateRemovedListener) {
+        off(activePrivateRemovedListener);
+        activePrivateRemovedListener = null;
+    }
+}
+
+function openCommunityChat() {
+    stopChatListeners();
+    selectedChat = { type: "community", chatId: null, name: "Linker Community" };
+    chatTitle.textContent = "Linker Community";
+    chatStatus.innerHTML = '<span class="online-dot"></span> Messages are shared with the community';
+    headerTag.textContent = "COMMUNITY";
+    chatAvatar.innerHTML = '<svg viewBox="0 0 24 24" focusable="false"><path d="M12 12a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5Zm0 2c-4.4 0-8 2.24-8 5v1.5h16V19c0-2.76-3.6-5-8-5Z"/></svg>';
+    makeWelcome("Welcome to Linker", "Say hello and start a conversation. Your messages will appear right here.");
+
+    if (currentUser) {
+        const messagesQuery = query(ref(database, "messages"), limitToLast(100));
+        activeCommunityListener = messagesQuery;
+        onChildAdded(messagesQuery, snapshot => {
+            const data = snapshot.val();
+            displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "community");
+        });
+        onChildRemoved(messagesQuery, snapshot => removeMessageDisplay(snapshot.key));
+    }
+
+    document.querySelector(".app")?.classList.remove("show-conversation");
+    updateActiveConversation();
+}
+
+function getPrivateChatId(otherUid) {
+    return [currentUser.uid, otherUid].sort().join("_");
+}
+
+function openPrivateChat(otherUid, contact) {
+    if (!currentUser) return;
+    stopChatListeners();
+    selectedChat = { type: "private", chatId: otherUid, name: contact.name || contact.email };
+
+    chatTitle.textContent = selectedChat.name;
+    chatStatus.textContent = contact.email;
+    headerTag.textContent = "PRIVATE";
+    chatAvatar.textContent = initials(selectedChat.name);
+    chatAvatar.style.background = "#7a9e8d";
+    makeWelcome(`Chat with ${selectedChat.name}`, "This conversation is private to you and this contact.");
+
+    const chatId = getPrivateChatId(otherUid);
+    const messagesQuery = query(ref(database, `privateChats/${chatId}/messages`), limitToLast(100));
+    activePrivateListener = messagesQuery;
+    activePrivateRemovedListener = messagesQuery;
+
+    onChildAdded(messagesQuery, snapshot => {
+        const data = snapshot.val();
+        displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "private", chatId);
+    });
+    onChildRemoved(messagesQuery, snapshot => removeMessageDisplay(snapshot.key));
+
+    document.querySelector(".app")?.classList.add("show-conversation");
+    updateActiveConversation();
+}
+
+function displayMessage(message, userName, userId, timestamp, messageId, chatType, chatId = null) {
+    chatBox.querySelector(".welcome-message")?.remove();
+
+    const messageElement = document.createElement("div");
+    messageElement.className = "message";
+    messageElement.dataset.messageId = messageId;
+
+    if (currentUser && userId === currentUser.uid) {
+        messageElement.classList.add("message-own");
+    } else {
+        messageElement.classList.add("message-other");
+    }
+
+    const name = document.createElement("div");
+    name.className = "message-name";
+    name.textContent = userName;
+
+    const text = document.createElement("div");
+    text.textContent = message;
+
+    const time = document.createElement("time");
+    time.className = "message-time";
+    if (Number.isFinite(timestamp)) {
+        time.dateTime = new Date(timestamp).toISOString();
+        time.textContent = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(timestamp);
+    } else {
+        time.textContent = "Just now";
+    }
+
+    messageElement.append(name, text, time);
+
+    if (currentUser && userId === currentUser.uid) {
+        const deleteButton = document.createElement("button");
+        deleteButton.className = "message-delete";
+        deleteButton.type = "button";
+        deleteButton.textContent = "Delete";
+        deleteButton.addEventListener("click", async () => {
+            try {
+                const path = chatType === "private" ? `privateChats/${chatId}/messages/${messageId}` : `messages/${messageId}`;
+                await remove(ref(database, path));
+            } catch (error) {
+                console.error(error);
+                alert("Could not delete this message.");
+            }
+        });
+        messageElement.append(deleteButton);
+    }
+
+    chatBox.append(messageElement);
+    chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+function removeMessageDisplay(messageId) {
+    chatBox.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)?.remove();
+}
+
+async function sendMessage() {
+    const text = messageInput.value.trim();
+    if (!text || !currentUser) return;
+
+    const message = {
+        user: currentUser.displayName || currentUser.email,
+        userId: currentUser.uid,
+        text,
+        timestamp: serverTimestamp()
+    };
+
+    try {
+        if (selectedChat.type === "private") {
+            const chatId = getPrivateChatId(selectedChat.chatId);
+            await set(push(ref(database, `privateChats/${chatId}/messages`)), message);
+        } else {
+            await set(push(ref(database, "messages")), message);
+        }
+        messageInput.value = "";
+        messageInput.focus();
+    } catch (error) {
+        console.error(error);
+        alert("Could not send the message. Check your Firebase database rules.");
+    }
+}
+
+function loadContacts() {
+    if (!currentUser) {
+        renderConversationList({});
+        return;
+    }
+
+    onValue(ref(database, `contacts/${currentUser.uid}`), snapshot => {
+        renderConversationList(snapshot.val() || {});
+    }, error => {
+        console.error(error);
+        alert("Could not load contacts.");
+    });
+}
+
+async function addContact(event) {
+    event.preventDefault();
+    if (!currentUser) return;
+
+    const email = contactEmail.value.trim().toLowerCase();
+    contactStatus.className = "contact-status";
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        contactStatus.textContent = "Enter a valid email address.";
+        contactStatus.classList.add("error");
+        return;
+    }
+    if (email === (currentUser.email || "").toLowerCase()) {
+        contactStatus.textContent = "You cannot add yourself.";
+        contactStatus.classList.add("error");
+        return;
+    }
+
+    addContactSubmit.disabled = true;
+    contactStatus.textContent = "Searching...";
+
+    try {
+        const snapshot = await get(ref(database, "users"));
+        let foundUid = null;
+        let foundUser = null;
+
+        snapshot.forEach(child => {
+            const data = child.val();
+            if (data.email && data.email.toLowerCase() === email) {
+                foundUid = child.key;
+                foundUser = data;
+            }
+        });
+
+        if (!foundUid) {
+            contactStatus.textContent = "No Linker account found with that email.";
+            contactStatus.classList.add("error");
+            return;
+        }
+
+        const me = {
+            name: currentUser.displayName || currentUser.email,
+            email: (currentUser.email || "").toLowerCase()
+        };
+
+        await update(ref(database), {
+            [`contacts/${currentUser.uid}/${foundUid}`]: foundUser,
+            [`contacts/${foundUid}/${currentUser.uid}`]: me,
+            [`privateChats/${getPrivateChatId(foundUid)}/participants/${currentUser.uid}`]: true,
+            [`privateChats/${getPrivateChatId(foundUid)}/participants/${foundUid}`]: true
+        });
+
+        contactStatus.textContent = `${foundUser.name || foundUser.email} was added.`;
+        contactStatus.classList.add("success");
+        contactEmail.value = "";
+        openPrivateChat(foundUid, foundUser);
+        setTimeout(() => closeContactModal(), 700);
+    } catch (error) {
+        console.error(error);
+        contactStatus.textContent = "Could not add the contact. Check database rules.";
+        contactStatus.classList.add("error");
+    } finally {
+        addContactSubmit.disabled = false;
+    }
+}
+
+function openContactModal() {
+    addContactModal.hidden = false;
+    contactStatus.textContent = "";
+    contactStatus.className = "contact-status";
+    setTimeout(() => contactEmail.focus(), 50);
+}
+
+function closeContactModal() {
+    addContactModal.hidden = true;
+    contactEmail.value = "";
+}
+
+loginBtn.addEventListener("click", async () => {
+    if (currentUser) {
+        await signOut(auth);
+    } else {
+        try {
+            await signInWithPopup(auth, provider);
+        } catch (error) {
+            console.error(error);
+            alert(error.code === "auth/popup-blocked" ? "Please allow pop-ups and try again." : `Could not sign in: ${error.code || "unknown"}`);
+        }
+    }
+});
+
+sendBtn.addEventListener("click", sendMessage);
+messageInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") sendMessage();
+});
+addContactOpen.addEventListener("click", openContactModal);
+addContactForm.addEventListener("submit", addContact);
+backToChats.addEventListener("click", () => document.querySelector(".app")?.classList.remove("show-conversation"));
+document.querySelectorAll("[data-close-modal]").forEach(element => element.addEventListener("click", closeContactModal));
+
+onAuthStateChanged(auth, async user => {
+    currentUser = user;
+
+    if (!user) {
+        userInfo.textContent = "You are not logged in";
+        loginBtn.textContent = "Login with Google";
+        addContactOpen.disabled = true;
+        messageInput.disabled = true;
+        messageInput.placeholder = "Sign in to send a message";
+        sendBtn.disabled = true;
+        stopChatListeners();
+        renderConversationList({});
+        openCommunityChat();
+        return;
+    }
+
+    userInfo.textContent = `You are logged in as ${user.displayName || user.email}`;
+    loginBtn.textContent = "Log out";
+    addContactOpen.disabled = false;
+    messageInput.disabled = false;
+    messageInput.placeholder = "Type a message";
+    sendBtn.disabled = false;
+
+    await set(ref(database, `users/${user.uid}`), {
+        name: user.displayName || user.email,
+        email: (user.email || "").toLowerCase()
+    });
+
+    loadContacts();
+    openCommunityChat();
+});

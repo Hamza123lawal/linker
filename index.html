@@ -33,44 +33,79 @@
                 </section>
             </header>
 
-            <section class="conversation" aria-label="Linker chat">
-                <header class="chat-header">
-                    <div class="chat-avatar" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" focusable="false"><path d="M12 12a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5Zm0 2c-4.4 0-8 2.24-8 5v1.5h16V19c0-2.76-3.6-5-8-5Z"/></svg>
+            <div class="app-body">
+                <aside class="sidebar" aria-label="Conversations">
+                    <div class="sidebar-heading">
+                        <div>
+                            <span class="sidebar-eyebrow">Chats</span>
+                            <h2>Messages</h2>
+                        </div>
+                        <button id="add-contact-open" class="add-contact-open" type="button" aria-label="Add contact" disabled>+</button>
                     </div>
-                    <div class="chat-title">
-                        <h1>Linker Community</h1>
-                        <p><span class="online-dot"></span> Messages are shared with the community</p>
+
+                    <div id="conversation-list" class="conversation-list">
+                        <button class="conversation-item active" type="button" data-chat-type="community">
+                            <span class="conversation-avatar community-avatar">L</span>
+                            <span class="conversation-details">
+                                <span class="conversation-name">Linker Community</span>
+                                <span class="conversation-preview">Tap to open the community chat</span>
+                            </span>
+                        </button>
                     </div>
-                    <span class="header-tag">COMMUNITY</span>
-                </header>
+                </aside>
 
-                <main id="chat-box" class="chat-box" aria-live="polite" aria-label="Messages">
-                    <div class="welcome-message">
-                        <span class="welcome-icon" aria-hidden="true">
-                            <svg viewBox="0 0 48 48" focusable="false"><path d="M24 5a18 18 0 0 0-15.5 27.1L6 42l10.2-2.5A18 18 0 1 0 24 5Zm0 32a14 14 0 0 1-7.1-1.9l-.7-.4-6 1.5 1.6-5.8-.5-.8A14 14 0 1 1 24 37Zm7.7-10.5c-.4-.2-2.4-1.2-2.8-1.3-.4-.1-.6-.2-.9.2s-1.1 1.3-1.4 1.6c-.3.3-.5.3-.9.1a11.5 11.5 0 0 1-3.4-2.1 12.8 12.8 0 0 1-2.4-3c-.3-.4 0-.6.2-.8.2-.2.4-.5.6-.7.2-.2.3-.4.4-.6.1-.2 0-.5 0-.7s-.9-2.1-1.2-2.9c-.3-.7-.6-.6-.9-.6h-.8c-.3 0-.7.1-1 .5-.4.4-1.4 1.4-1.4 3.3s1.5 3.8 1.7 4.1c.2.3 2.9 4.5 7 6.3 1 .4 1.7.7 2.3.8 1 .3 1.9.2 2.6.1.8-.1 2.4-1 2.8-2 .3-1 .3-1.8.2-2-.1-.2-.4-.3-.8-.5Z"/></svg>
-                        </span>
-                        <h2>Welcome to Linker</h2>
-                        <p>Say hello and start a conversation. Your messages will appear right here.</p>
-                        <span class="encryption-note"><span aria-hidden="true">🔒</span> <span id="welcome-note-text">Sign in to join the conversation</span></span>
-                    </div>
-                </main>
+                <section class="conversation" aria-label="Linker chat">
+                    <header class="chat-header">
+                        <button id="back-to-chats" class="back-to-chats" type="button" aria-label="Back to chats">‹</button>
+                        <div class="chat-avatar" id="chat-avatar" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" focusable="false"><path d="M12 12a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5Zm0 2c-4.4 0-8 2.24-8 5v1.5h16V19c0-2.76-3.6-5-8-5Z"/></svg>
+                        </div>
+                        <div class="chat-title">
+                            <h1 id="chat-title">Linker Community</h1>
+                            <p id="chat-status"><span class="online-dot"></span> Messages are shared with the community</p>
+                        </div>
+                        <span class="header-tag" id="header-tag">COMMUNITY</span>
+                    </header>
 
-                <div id="typing-indicator" aria-live="polite"></div>
+                    <main id="chat-box" class="chat-box" aria-live="polite" aria-label="Messages">
+                        <div class="welcome-message">
+                            <span class="welcome-icon" aria-hidden="true">
+                                <svg viewBox="0 0 48 48" focusable="false"><path d="M24 5a18 18 0 0 0-15.5 27.1L6 42l10.2-2.5A18 18 0 1 0 24 5Zm0 32a14 14 0 0 1-7.1-1.9l-.7-.4-6 1.5 1.6-5.8-.5-.8A14 14 0 1 1 24 37Zm7.7-10.5c-.4-.2-2.4-1.2-2.8-1.3-.4-.1-.6-.2-.9.2s-1.1 1.3-1.4 1.6c-.3.3-.5.3-.9.1a11.5 11.5 0 0 1-3.4-2.1 12.8 12.8 0 0 1-2.4-3c-.3-.4 0-.6.2-.8.2-.2.4-.5.6-.7.2-.2.3-.4.4-.6.1-.2 0-.5 0-.7s-.9-2.1-1.2-2.9c-.3-.7-.6-.6-.9-.6h-.8c-.3 0-.7.1-1 .5-.4.4-1.4 1.4-1.4 3.3s1.5 3.8 1.7 4.1c.2.3 2.9 4.5 7 6.3 1 .4 1.7.7 2.3.8 1 .3 1.9.2 2.6.1.8-.1 2.4-1 2.8-2 .3-1 .3-1.8.2-2-.1-.2-.4-.3-.8-.5Z"/></svg>
+                            </span>
+                            <h2>Welcome to Linker</h2>
+                            <p>Say hello and start a conversation. Your messages will appear right here.</p>
+                            <span class="encryption-note"><span aria-hidden="true">🔒</span> <span id="welcome-note-text">Sign in to join the conversation</span></span>
+                        </div>
+                    </main>
 
-                <footer class="input-area">
-                    <span class="composer-lock" aria-hidden="true">🔒</span>
-                    <input type="text" id="message-input" placeholder="Sign in to send a message" aria-label="Type a message" disabled>
-                    <button id="send-btn" type="button" aria-label="Send message" disabled>
-                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.3 21.3 23 12 2.3 2.7l-.1 7.2 14.8 2.1-14.8 2.1.1 7.2Z"/></svg>
-                        <span>Send</span>
-                    </button>
-                </footer>
-            </section>
+                    <footer class="input-area">
+                        <span class="composer-lock" aria-hidden="true">🔒</span>
+                        <input type="text" id="message-input" placeholder="Sign in to send a message" aria-label="Type a message" disabled>
+                        <button id="send-btn" type="button" aria-label="Send message" disabled>
+                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.3 21.3 23 12 2.3 2.7l-.1 7.2 14.8 2.1-14.8 2.1.1 7.2Z"/></svg>
+                            <span>Send</span>
+                        </button>
+                    </footer>
+                </section>
+            </div>
+
+            <div id="add-contact-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-contact-title" hidden>
+                <div class="modal-backdrop" data-close-modal></div>
+                <form id="add-contact-form" class="modal-card">
+                    <button class="modal-close" type="button" aria-label="Close" data-close-modal>×</button>
+                    <span class="modal-icon">@</span>
+                    <h2 id="add-contact-title">Add a contact</h2>
+                    <p>Enter the email address used by your contact.</p>
+                    <label for="contact-email">Email address</label>
+                    <input id="contact-email" type="email" placeholder="name@example.com" autocomplete="email" required>
+                    <p id="contact-status" class="contact-status" aria-live="polite"></p>
+                    <button id="add-contact-submit" class="modal-submit" type="submit">Find contact</button>
+                </form>
+            </div>
         </div>
     </div>
 
-    <script type="module" src="script.js"></script>
+    <script type="module" src="private-chat.js"></script>
 
 </body>
 

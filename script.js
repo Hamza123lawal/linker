@@ -7,16 +7,20 @@ import {
     signOut
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
+    get,
     getDatabase,
     limitToLast,
+    off,
     onChildAdded,
     onChildRemoved,
+    onValue,
     push,
     query,
     ref,
     remove,
     serverTimestamp,
-    set
+    set,
+    update
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-database.js";
 
 // Get the HTML elements
@@ -25,6 +29,18 @@ const userInfo = document.getElementById("user-info");
 const messageInput = document.getElementById("message-input");
 const sendBtn = document.getElementById("send-btn");
 const chatBox = document.getElementById("chat-box");
+const conversationList = document.getElementById("conversation-list");
+const addContactOpen = document.getElementById("add-contact-open");
+const addContactModal = document.getElementById("add-contact-modal");
+const addContactForm = document.getElementById("add-contact-form");
+const contactEmail = document.getElementById("contact-email");
+const contactStatus = document.getElementById("contact-status");
+const addContactSubmit = document.getElementById("add-contact-submit");
+const chatTitle = document.getElementById("chat-title");
+const chatStatus = document.getElementById("chat-status");
+const chatAvatar = document.getElementById("chat-avatar");
+const headerTag = document.getElementById("header-tag");
+const backToChats = document.getElementById("back-to-chats");
 
 // Firebase web configuration
 const firebaseConfig = {
@@ -42,9 +58,15 @@ const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 const database = getDatabase(app);
 const messagesRef = ref(database, "messages");
+const userContactsRef = ref(database, "user-contacts");
+const userStatusRef = ref(database, "user-status");
 
 let currentUser = null;
 let messagesListenerStarted = false;
+let currentChatId = null;
+let currentChatName = null;
+let currentChatAvatar = null;
+let currentChatStatus = null;
 
 function startMessagesListener() {
     if (messagesListenerStarted) {
@@ -106,6 +128,8 @@ onAuthStateChanged(auth, function (user) {
         }
 
         startMessagesListener();
+        loadUserContacts();
+        updateUserStatus("online");
     } else {
         userInfo.textContent = "You are not logged in";
         loginBtn.textContent = "Login with Google";
@@ -117,6 +141,9 @@ onAuthStateChanged(auth, function (user) {
         if (welcomeNoteText) {
             welcomeNoteText.textContent = "Sign in to join the conversation";
         }
+
+        clearChatDisplay();
+        off(userStatusRef);
     }
 });
 
@@ -251,9 +278,193 @@ function clearChatDisplay() {
     chatBox.appendChild(welcomeMessage);
 }
 
+// Load user contacts
+function loadUserContacts() {
+    if (!currentUser) {
+        return;
+    }
+
+    const userContactsQuery = query(userContactsRef, orderByChild("userId"), equalTo(currentUser.uid));
+
+    onValue(userContactsQuery, function (snapshot) {
+        conversationList.innerHTML = "";
+
+        snapshot.forEach(function (childSnapshot) {
+            const contactData = childSnapshot.val();
+            displayContact(contactData, childSnapshot.key);
+        });
+
+        if (snapshot.size === 0) {
+            conversationList.innerHTML = "<div class='no-contacts'>No contacts found. Add some contacts to start chatting.</div>";
+        }
+    }, function (error) {
+        console.error("Could not load contacts:", error);
+        alert("Could not load contacts. Check your Firebase Realtime Database rules.");
+    });
+}
+
+function displayContact(contactData, contactId) {
+    const contactElement = document.createElement("div");
+    contactElement.classList.add("contact");
+    contactElement.dataset.contactId = contactId;
+
+    const avatarElement = document.createElement("div");
+    avatarElement.classList.add("contact-avatar");
+    avatarElement.style.backgroundImage = `url(${contactData.avatar || "default-avatar.png"})`;
+    contactElement.appendChild(avatarElement);
+
+    const infoElement = document.createElement("div");
+    infoElement.classList.add("contact-info");
+
+    const nameElement = document.createElement("div");
+    nameElement.classList.add("contact-name");
+    nameElement.textContent = contactData.name || "Unnamed Contact";
+    infoElement.appendChild(nameElement);
+
+    const statusElement = document.createElement("div");
+    statusElement.classList.add("contact-status");
+    statusElement.textContent = contactData.status || "No status";
+    infoElement.appendChild(statusElement);
+
+    contactElement.appendChild(infoElement);
+
+    contactElement.addEventListener("click", function () {
+        openChat(contactId, contactData.name, contactData.avatar, contactData.status);
+    });
+
+    conversationList.appendChild(contactElement);
+}
+
+// Open chat with a contact
+function openChat(contactId, contactName, contactAvatar, contactStatus) {
+    currentChatId = contactId;
+    currentChatName = contactName;
+    currentChatAvatar = contactAvatar;
+    currentChatStatus = contactStatus;
+
+    chatTitle.textContent = contactName;
+    chatStatus.textContent = contactStatus;
+    chatAvatar.style.backgroundImage = `url(${contactAvatar || "default-avatar.png"})`;
+
+    loadChatHistory(contactId);
+    startPrivateChatListener(contactId);
+
+    backToChats.classList.remove("hidden");
+    chatBox.classList.remove("hidden");
+    conversationList.classList.add("hidden");
+}
+
+backToChats.addEventListener("click", function () {
+    closeChat();
+});
+
+function closeChat() {
+    currentChatId = null;
+    currentChatName = null;
+    currentChatAvatar = null;
+    currentChatStatus = null;
+
+    backToChats.classList.add("hidden");
+    chatBox.classList.add("hidden");
+    conversationList.classList.remove("hidden");
+
+    clearChatDisplay();
+    off(messagesRef, currentChatId);
+}
+
+// Load chat history for a private chat
+function loadChatHistory(contactId) {
+    const chatQuery = query(messagesRef, orderByChild("timestamp"), limitToLast(100));
+
+    onChildAdded(chatQuery, function (snapshot) {
+        const messageData = snapshot.val();
+
+        if (messageData.userId === currentUser.uid || messageData.userId === contactId) {
+            displayMessage(messageData.text, messageData.user, messageData.userId, messageData.timestamp, snapshot.key);
+        }
+    }, function (error) {
+        console.error("Could not load chat history:", error);
+        alert("Could not load chat history. Check your Firebase Realtime Database rules.");
+    });
+}
+
+// Start listening to a private chat
+function startPrivateChatListener(contactId) {
+    const chatQuery = query(messagesRef, orderByChild("timestamp"), limitToLast(100));
+
+    onChildAdded(chatQuery, function (snapshot) {
+        const messageData = snapshot.val();
+
+        if (messageData.userId === currentUser.uid || messageData.userId === contactId) {
+            displayMessage(messageData.text, messageData.user, messageData.userId, messageData.timestamp, snapshot.key);
+        }
+    }, function (error) {
+        console.error("Could not start private chat listener:", error);
+        alert("Could not start private chat listener. Check your Firebase Realtime Database rules.");
+    });
+}
+
+// Add a new contact
+addContactSubmit.addEventListener("click", function (event) {
+    event.preventDefault();
+
+    const email = contactEmail.value.trim();
+    const status = contactStatus.value.trim() || "Hey there! I am using Linker.";
+
+    if (email === "") {
+        alert("Please enter an email address.");
+        return;
+    }
+
+    if (!validateEmail(email)) {
+        alert("Please enter a valid email address.");
+        return;
+    }
+
+    const newContactRef = push(userContactsRef);
+    set(newContactRef, {
+        userId: currentUser.uid,
+        email: email,
+        status: status,
+        avatar: null
+    }).then(function () {
+        contactEmail.value = "";
+        contactStatus.value = "";
+        addContactModal.classList.add("hidden");
+        loadUserContacts();
+    }).catch(function (error) {
+        console.error("Could not add contact:", error);
+        alert("Could not add contact. Check your Firebase Realtime Database rules.");
+    });
+});
+
+function validateEmail(email) {
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return re.test(String(email).toLowerCase());
+}
+
+// Update user status
+function updateUserStatus(status) {
+    if (!currentUser) {
+        return;
+    }
+
+    const userStatusRef = ref(database, `user-status/${currentUser.uid}`);
+    set(userStatusRef, {
+        status: status,
+        lastSeen: serverTimestamp()
+    }).catch(function (error) {
+        console.error("Could not update status:", error);
+    });
+}
+
 // Allow Enter key to send messages
 messageInput.addEventListener("keydown", function (event) {
     if (event.key === "Enter") {
         sendMessage();
     }
+});
+
+window.addEventListener("beforeunload", function () {
+    updateUserStatus("offline");
 });
