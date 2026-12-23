@@ -98,7 +98,12 @@ onAuthStateChanged(auth, function (user) {
         loginBtn.textContent = "Log out";
         loginBtn.disabled = false;
         messageInput.disabled = false;
+        messageInput.placeholder = "Type a message";
         sendBtn.disabled = false;
+        const welcomeNoteText = document.getElementById("welcome-note-text");
+        if (welcomeNoteText) {
+            welcomeNoteText.textContent = "You’re signed in and ready to chat";
+        }
 
         startMessagesListener();
     } else {
@@ -106,7 +111,12 @@ onAuthStateChanged(auth, function (user) {
         loginBtn.textContent = "Login with Google";
         loginBtn.disabled = false;
         messageInput.disabled = true;
+        messageInput.placeholder = "Sign in to send a message";
         sendBtn.disabled = true;
+        const welcomeNoteText = document.getElementById("welcome-note-text");
+        if (welcomeNoteText) {
+            welcomeNoteText.textContent = "Sign in to join the conversation";
+        }
     }
 });
 
@@ -218,14 +228,26 @@ function clearChatDisplay() {
     const welcomeMessage = document.createElement("div");
     welcomeMessage.classList.add("welcome-message");
 
-    const heading = document.createElement("h3");
-    heading.textContent = "Welcome!";
+    const icon = document.createElement("span");
+    icon.classList.add("welcome-icon");
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "✦";
+
+    const heading = document.createElement("h2");
+    heading.textContent = "Welcome to Linker";
 
     const text = document.createElement("p");
-    text.textContent = "Start connecting with people.";
+    text.textContent = "Say hello and start a conversation. Your messages will appear right here.";
 
+    const note = document.createElement("span");
+    note.classList.add("encryption-note");
+    note.id = "welcome-note-text";
+    note.textContent = currentUser ? "You’re signed in and ready to chat" : "Sign in to join the conversation";
+
+    welcomeMessage.appendChild(icon);
     welcomeMessage.appendChild(heading);
     welcomeMessage.appendChild(text);
+    welcomeMessage.appendChild(note);
     chatBox.appendChild(welcomeMessage);
 }
 

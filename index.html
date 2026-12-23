@@ -5,58 +5,68 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Linker/Connect with people seamlessly</title>
+    <meta name="theme-color" content="#00a884">
+    <title>Linker — conversations, made simple</title>
 
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
 
-    <div class="app">
+    <div class="app-shell">
+        <div class="app">
+            <header class="app-header">
+                <a class="brand" href="#" aria-label="Linker home">
+                    <span class="brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 32 32" focusable="false"><path d="M11.2 7.5a6.1 6.1 0 0 1 8.6 0l1 1a6.1 6.1 0 0 1 0 8.6l-2.1 2.1a6.1 6.1 0 0 1-8.6 0l-.4-.4 2.1-2.1.4.4a3.1 3.1 0 0 0 4.3 0l2.1-2.1a3.1 3.1 0 0 0 0-4.3l-1-1a3.1 3.1 0 0 0-4.3 0l-1.1 1.1-2.1-2.1 1.1-1.1Zm9.6 17a6.1 6.1 0 0 1-8.6 0l-1-1a6.1 6.1 0 0 1 0-8.6l2.1-2.1a6.1 6.1 0 0 1 8.6 0l.4.4-2.1 2.1-.4-.4a3.1 3.1 0 0 0-4.3 0l-2.1 2.1a3.1 3.1 0 0 0 0 4.3l1 1a3.1 3.1 0 0 0 4.3 0l1.1-1.1 2.1 2.1-1.1 1.1Z"/></svg>
+                    </span>
+                    <span>Linker</span>
+                </a>
+                <section class="login-area" aria-label="Account">
+                    <span class="account-avatar" aria-hidden="true">L</span>
+                    <div class="account-copy">
+                        <span class="account-label">Your account</span>
+                        <p id="user-info">You are not logged in</p>
+                    </div>
+                    <button id="login-btn" type="button">Login with Google</button>
+                </section>
+            </header>
 
-        <!-- Chat Header -->
-        <header class="chat-header">
-            <h2>Linker</h2>
-            <p>Connect and communicate</p>
-        </header>
+            <section class="conversation" aria-label="Linker chat">
+                <header class="chat-header">
+                    <div class="chat-avatar" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" focusable="false"><path d="M12 12a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5Zm0 2c-4.4 0-8 2.24-8 5v1.5h16V19c0-2.76-3.6-5-8-5Z"/></svg>
+                    </div>
+                    <div class="chat-title">
+                        <h1>Linker Community</h1>
+                        <p><span class="online-dot"></span> Messages are shared with the community</p>
+                    </div>
+                    <span class="header-tag">COMMUNITY</span>
+                </header>
 
-        <!-- Login Section -->
-        <section class="login-area">
-            <button id="login-btn">
-                Login with Google
-            </button>
+                <main id="chat-box" class="chat-box" aria-live="polite" aria-label="Messages">
+                    <div class="welcome-message">
+                        <span class="welcome-icon" aria-hidden="true">
+                            <svg viewBox="0 0 48 48" focusable="false"><path d="M24 5a18 18 0 0 0-15.5 27.1L6 42l10.2-2.5A18 18 0 1 0 24 5Zm0 32a14 14 0 0 1-7.1-1.9l-.7-.4-6 1.5 1.6-5.8-.5-.8A14 14 0 1 1 24 37Zm7.7-10.5c-.4-.2-2.4-1.2-2.8-1.3-.4-.1-.6-.2-.9.2s-1.1 1.3-1.4 1.6c-.3.3-.5.3-.9.1a11.5 11.5 0 0 1-3.4-2.1 12.8 12.8 0 0 1-2.4-3c-.3-.4 0-.6.2-.8.2-.2.4-.5.6-.7.2-.2.3-.4.4-.6.1-.2 0-.5 0-.7s-.9-2.1-1.2-2.9c-.3-.7-.6-.6-.9-.6h-.8c-.3 0-.7.1-1 .5-.4.4-1.4 1.4-1.4 3.3s1.5 3.8 1.7 4.1c.2.3 2.9 4.5 7 6.3 1 .4 1.7.7 2.3.8 1 .3 1.9.2 2.6.1.8-.1 2.4-1 2.8-2 .3-1 .3-1.8.2-2-.1-.2-.4-.3-.8-.5Z"/></svg>
+                        </span>
+                        <h2>Welcome to Linker</h2>
+                        <p>Say hello and start a conversation. Your messages will appear right here.</p>
+                        <span class="encryption-note"><span aria-hidden="true">🔒</span> <span id="welcome-note-text">Sign in to join the conversation</span></span>
+                    </div>
+                </main>
 
-            <p id="user-info">You are not logged in</p>
-        </section>
+                <div id="typing-indicator" aria-live="polite"></div>
 
-        <!-- Messages -->
-        <main id="chat-box" class="chat-box">
-
-            <div class="welcome-message">
-                <h3>Welcome!</h3>
-                <p>Start connecting with people.</p>
-            </div>
-
-        </main>
-
-        <!-- Typing Indicator -->
-        <div id="typing-indicator"></div>
-
-        <!-- Message Input -->
-        <footer class="input-area">
-
-            <input
-                type="text"
-                id="message-input"
-                placeholder="Type a message..."
-            >
-
-            <button id="send-btn">
-                Send
-            </button>
-
-        </footer>
-
+                <footer class="input-area">
+                    <span class="composer-lock" aria-hidden="true">🔒</span>
+                    <input type="text" id="message-input" placeholder="Sign in to send a message" aria-label="Type a message" disabled>
+                    <button id="send-btn" type="button" aria-label="Send message" disabled>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.3 21.3 23 12 2.3 2.7l-.1 7.2 14.8 2.1-14.8 2.1.1 7.2Z"/></svg>
+                        <span>Send</span>
+                    </button>
+                </footer>
+            </section>
+        </div>
     </div>
 
     <script type="module" src="script.js"></script>
