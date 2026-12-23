@@ -1,0 +1,42 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "userEmails": {
+      "$emailKey": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.val() == auth.uid) && newData.val() == auth.uid"
+      }
+    },
+    "contacts": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        "$contactUid": {
+          ".write": "auth != null && (auth.uid == $uid || auth.uid == $contactUid)"
+        }
+      }
+    },
+    "privateChats": {
+      "$chatId": {
+        ".read": "auth != null && data.child('participants').child(auth.uid).val() == true",
+        ".write": "auth != null && (!data.exists() || data.child('participants').child(auth.uid).val() == true)",
+        "messages": {
+          "$messageId": {
+            ".write": "auth != null && root.child('privateChats').child($chatId).child('participants').child(auth.uid).val() == true"
+          }
+        }
+      }
+    },
+    "messages": {
+      ".read": "auth != null",
+      "$messageId": {
+        ".write": "auth != null && (!data.exists() || data.child('userId').val() == auth.uid)",
+        ".validate": "newData.hasChildren(['user', 'userId', 'text', 'timestamp'])"
+      }
+    }
+  }
+}

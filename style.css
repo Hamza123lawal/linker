@@ -95,6 +95,14 @@ button { -webkit-tap-highlight-color: transparent; }
     font-weight: 600;
 }
 
+.account-avatar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
 .account-copy { min-width: 0; }
 .account-label { display: block; color: #111b21; font-size: 13px; font-weight: 600; }
 
@@ -405,6 +413,28 @@ button { -webkit-tap-highlight-color: transparent; }
 .message-delete:hover { text-decoration: underline; }
 .message-own { margin-right: 0; margin-left: auto; }
 .message-other { margin-right: auto; margin-left: 0; background: #fff; border-radius: 2px 8px 8px 8px; }
+
+.welcome-icon { display: none !important; }
+
+.chat-box {
+    position: relative;
+    background-color: #efeae2;
+}
+
+.welcome-message {
+    width: min(100%, 430px);
+    margin: auto;
+    padding: 26px 28px 22px;
+    color: #54656c;
+    background: rgba(255, 255, 255, .94);
+    border-radius: 12px;
+    box-shadow: 0 5px 20px rgba(40, 54, 57, .07);
+    text-align: center;
+}
+
+.welcome-message h2 { margin: 0; color: #25343b; font-size: 20px; }
+.welcome-message p { margin: 9px 0 0; font-size: 14px; line-height: 1.6; }
+.encryption-note { display: inline-block; margin-top: 18px; padding: 8px 12px; color: #738087; background: #f4f6f5; border-radius: 16px; font-size: 11px; }
 
 @media (max-width: 640px) {
     body { background: #efeae2; }

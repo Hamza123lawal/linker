@@ -8,6 +8,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
     getDatabase,
+    get,
     limitToLast,
     off,
     onChildAdded,
@@ -54,6 +55,7 @@ const chatStatus = document.getElementById("chat-status");
 const chatAvatar = document.getElementById("chat-avatar");
 const headerTag = document.getElementById("header-tag");
 const backToChats = document.getElementById("back-to-chats");
+const accountAvatar = document.getElementById("account-avatar");
 
 let currentUser = null;
 let selectedChat = { type: "community", chatId: null, name: "Linker Community" };
@@ -71,11 +73,6 @@ function makeWelcome(title, description) {
     const welcome = document.createElement("div");
     welcome.className = "welcome-message";
 
-    const icon = document.createElement("span");
-    icon.className = "welcome-icon";
-    icon.setAttribute("aria-hidden", "true");
-    icon.textContent = "✦";
-
     const heading = document.createElement("h2");
     heading.textContent = title;
 
@@ -87,7 +84,7 @@ function makeWelcome(title, description) {
     note.id = "welcome-note-text";
     note.textContent = currentUser ? "You’re signed in and ready to chat" : "Sign in to join the conversation";
 
-    welcome.append(icon, heading, text, note);
+    welcome.append(heading, text, note);
     chatBox.append(welcome);
 }
 
@@ -318,6 +315,10 @@ function loadContacts() {
     });
 }
 
+function encodeEmailKey(email) {
+    return encodeURIComponent(email.toLowerCase()).replace(/%/g, "_");
+}
+
 async function addContact(event) {
     event.preventDefault();
     if (!currentUser) return;
@@ -340,17 +341,8 @@ async function addContact(event) {
     contactStatus.textContent = "Searching...";
 
     try {
-        const snapshot = await get(ref(database, "users"));
-        let foundUid = null;
-        let foundUser = null;
-
-        snapshot.forEach(child => {
-            const data = child.val();
-            if (data.email && data.email.toLowerCase() === email) {
-                foundUid = child.key;
-                foundUser = data;
-            }
-        });
+        const emailLookup = await get(ref(database, `userEmails/${encodeEmailKey(email)}`));
+        const foundUid = emailLookup.exists() ? emailLookup.val() : null;
 
         if (!foundUid) {
             contactStatus.textContent = "No Linker account found with that email.";
@@ -358,9 +350,19 @@ async function addContact(event) {
             return;
         }
 
+        const userSnapshot = await get(ref(database, `users/${foundUid}`));
+        if (!userSnapshot.exists()) {
+            contactStatus.textContent = "This account profile is no longer available.";
+            contactStatus.classList.add("error");
+            return;
+        }
+
+        const foundUser = userSnapshot.val();
+
         const me = {
             name: currentUser.displayName || currentUser.email,
-            email: (currentUser.email || "").toLowerCase()
+            email: (currentUser.email || "").toLowerCase(),
+            photoURL: currentUser.photoURL || null
         };
 
         await update(ref(database), {
@@ -424,6 +426,11 @@ onAuthStateChanged(auth, async user => {
     if (!user) {
         userInfo.textContent = "You are not logged in";
         loginBtn.textContent = "Login with Google";
+        if (accountAvatar) {
+            accountAvatar.textContent = "L";
+            accountAvatar.replaceChildren();
+            accountAvatar.textContent = "L";
+        }
         addContactOpen.disabled = true;
         messageInput.disabled = true;
         messageInput.placeholder = "Sign in to send a message";
@@ -436,14 +443,33 @@ onAuthStateChanged(auth, async user => {
 
     userInfo.textContent = `You are logged in as ${user.displayName || user.email}`;
     loginBtn.textContent = "Log out";
+    if (accountAvatar) {
+        accountAvatar.replaceChildren();
+        if (user.photoURL) {
+            const photo = document.createElement("img");
+            photo.src = user.photoURL;
+            photo.alt = "";
+            accountAvatar.append(photo);
+        } else {
+            accountAvatar.textContent = initials(user.displayName || user.email);
+        }
+    }
     addContactOpen.disabled = false;
     messageInput.disabled = false;
     messageInput.placeholder = "Type a message";
     sendBtn.disabled = false;
 
-    await set(ref(database, `users/${user.uid}`), {
+    const email = (user.email || "").toLowerCase();
+    const profile = {
         name: user.displayName || user.email,
-        email: (user.email || "").toLowerCase()
+        email,
+        photoURL: user.photoURL || null,
+        updatedAt: serverTimestamp()
+    };
+
+    await update(ref(database), {
+        [`users/${user.uid}`]: profile,
+        [`userEmails/${encodeEmailKey(email)}`]: user.uid
     });
 
     loadContacts();
