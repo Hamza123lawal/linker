@@ -25,7 +25,6 @@ const userInfo = document.getElementById("user-info");
 const messageInput = document.getElementById("message-input");
 const sendBtn = document.getElementById("send-btn");
 const chatBox = document.getElementById("chat-box");
-const clearChatBtn = document.getElementById("clear-chat-btn");
 
 // Firebase web configuration
 const firebaseConfig = {
@@ -83,8 +82,10 @@ loginBtn.addEventListener("click", async function () {
             alert("The Google login window was blocked. Please allow pop-ups and try again.");
         } else if (error.code === "auth/popup-closed-by-user") {
             // The user closed the login window.
+        } else if (error.code === "auth/unauthorized-domain") {
+            alert(`This site is not authorized for Firebase sign-in: ${window.location.hostname}. Add this exact host under Firebase Authentication > Settings > Authorized domains.`);
         } else {
-            alert("Could not log in with Google. Check the Firebase configuration and console.");
+            alert(`Could not log in with Google. Error: ${error.code || "unknown"}. ${error.message || "Check the browser console for details."}`);
         }
     }
 });
@@ -98,7 +99,6 @@ onAuthStateChanged(auth, function (user) {
         loginBtn.disabled = false;
         messageInput.disabled = false;
         sendBtn.disabled = false;
-        clearChatBtn.disabled = false;
 
         startMessagesListener();
     } else {
@@ -107,7 +107,6 @@ onAuthStateChanged(auth, function (user) {
         loginBtn.disabled = false;
         messageInput.disabled = true;
         sendBtn.disabled = true;
-        clearChatBtn.disabled = true;
     }
 });
 
@@ -212,26 +211,6 @@ function removeMessageDisplay(messageId) {
         clearChatDisplay();
     }
 }
-
-// Clear chat history
-clearChatBtn.addEventListener("click", async function () {
-    if (!currentUser) {
-        alert("Please log in first.");
-        return;
-    }
-
-    if (!confirm("Clear all messages for everyone?")) {
-        return;
-    }
-
-    try {
-        await remove(messagesRef);
-        clearChatDisplay();
-    } catch (error) {
-        console.error("Could not clear chat:", error);
-        alert("Could not clear chat. Check the Firebase database rules.");
-    }
-});
 
 function clearChatDisplay() {
     chatBox.replaceChildren();

@@ -107,16 +107,6 @@ body {
     cursor: pointer;
 }
 
-#clear-chat-btn {
-    margin-left: 8px;
-    padding: 10px 16px;
-    background: #c62828;
-    color: white;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-}
-
 .message {
     background: #dcf8c6;
     padding: 12px;
@@ -173,8 +163,7 @@ body {
 
 #send-btn:disabled,
 #message-input:disabled,
-#login-btn:disabled,
-#clear-chat-btn:disabled {
+#login-btn:disabled {
     cursor: not-allowed;
     opacity: 0.55;
 }
