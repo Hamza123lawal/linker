@@ -378,8 +378,10 @@ async function addContact(event) {
         openPrivateChat(foundUid, foundUser);
         setTimeout(() => closeContactModal(), 700);
     } catch (error) {
-        console.error(error);
-        contactStatus.textContent = "Could not add the contact. Check database rules.";
+        console.error("Could not add contact:", error);
+        const code = error.code ? `${error.code}: ` : "";
+        const detail = error.message || "Unknown Firebase error";
+        contactStatus.textContent = `${code}${detail}`;
         contactStatus.classList.add("error");
     } finally {
         addContactSubmit.disabled = false;
