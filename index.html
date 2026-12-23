@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Linker/Connect with people seamlessly</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <div class="app">
+
+        <!-- Chat Header -->
+        <header class="chat-header">
+            <h2>Linker</h2>
+            <p>Connect and communicate</p>
+        </header>
+
+        <!-- Login Section -->
+        <section class="login-area">
+            <button id="login-btn">
+                Login with Google
+            </button>
+
+            <button id="clear-chat-btn" disabled>
+                Clear Chat
+            </button>
+
+            <p id="user-info">You are not logged in</p>
+        </section>
+
+        <!-- Messages -->
+        <main id="chat-box" class="chat-box">
+
+            <div class="welcome-message">
+                <h3>Welcome!</h3>
+                <p>Start connecting with people.</p>
+            </div>
+
+        </main>
+
+        <!-- Typing Indicator -->
+        <div id="typing-indicator"></div>
+
+        <!-- Message Input -->
+        <footer class="input-area">
+
+            <input
+                type="text"
+                id="message-input"
+                placeholder="Type a message..."
+            >
+
+            <button id="send-btn">
+                Send
+            </button>
+
+        </footer>
+
+    </div>
+
+    <script type="module" src="script.js"></script>
+
+</body>
+
+</html>

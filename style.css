@@ -1,0 +1,184 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #eaf0f5;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+}
+
+.app {
+    width: 100%;
+    max-width: 450px;
+    height: 90vh;
+    background: white;
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.chat-header {
+    background: #075e54;
+    color: white;
+    padding: 20px;
+    text-align: center;
+}
+
+.chat-header p {
+    margin-top: 5px;
+    font-size: 13px;
+}
+
+.login-area {
+    padding: 12px;
+    text-align: center;
+    border-bottom: 1px solid #ddd;
+}
+
+#login-btn {
+    padding: 10px 16px;
+    background: #128c7e;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+#user-info {
+    margin-top: 8px;
+    font-size: 13px;
+    color: #666;
+}
+
+.chat-box {
+    flex: 1;
+    padding: 15px;
+    overflow-y: auto;
+    background: #f5f7f8;
+}
+
+.welcome-message {
+    text-align: center;
+    margin-top: 40px;
+    color: #777;
+}
+
+.welcome-message p {
+    margin-top: 8px;
+    font-size: 14px;
+}
+
+#typing-indicator {
+    padding: 5px 15px;
+    font-size: 12px;
+    color: #777;
+}
+
+.input-area {
+    display: flex;
+    gap: 8px;
+    padding: 12px;
+    border-top: 1px solid #ddd;
+}
+
+#message-input {
+    flex: 1;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 20px;
+    outline: none;
+}
+
+#send-btn {
+    padding: 12px 18px;
+    background: #075e54;
+    color: white;
+    border: none;
+    border-radius: 20px;
+    cursor: pointer;
+}
+
+#clear-chat-btn {
+    margin-left: 8px;
+    padding: 10px 16px;
+    background: #c62828;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.message {
+    background: #dcf8c6;
+    padding: 12px;
+    margin-bottom: 10px;
+    border-radius: 10px;
+    max-width: 85%;
+    width: fit-content;
+    margin-left: auto;
+    overflow-wrap: anywhere;
+}
+
+.message-name {
+    font-size: 12px;
+    font-weight: bold;
+    color: #075e54;
+    margin-bottom: 5px;
+}
+
+.message-time {
+    display: block;
+    margin-top: 6px;
+    color: #718078;
+    font-size: 11px;
+    text-align: right;
+}
+
+.message-delete {
+    display: block;
+    margin: 4px 0 0 auto;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: #a33b36;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.message-delete:hover {
+    color: #76221e;
+    text-decoration: underline;
+}
+
+.message-own {
+    margin-left: auto;
+    margin-right: 0;
+}
+
+.message-other {
+    background: #ffffff;
+    margin-left: 0;
+    margin-right: auto;
+}
+
+#send-btn:disabled,
+#message-input:disabled,
+#login-btn:disabled,
+#clear-chat-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+#login-btn:disabled {
+    cursor: default;
+}
