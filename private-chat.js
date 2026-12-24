@@ -2,9 +2,12 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebas
 import {
     getAuth,
     GoogleAuthProvider,
+    createUserWithEmailAndPassword,
     onAuthStateChanged,
+    signInWithEmailAndPassword,
     signInWithPopup,
-    signOut
+    signOut,
+    updateProfile
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
     getDatabase,
@@ -36,6 +39,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
+provider.setCustomParameters({ prompt: "select_account" });
 const database = getDatabase(app);
 
 const loginBtn = document.getElementById("login-btn");
@@ -56,12 +60,23 @@ const chatAvatar = document.getElementById("chat-avatar");
 const headerTag = document.getElementById("header-tag");
 const backToChats = document.getElementById("back-to-chats");
 const accountAvatar = document.getElementById("account-avatar");
+const authModal = document.getElementById("auth-modal");
+const authForm = document.getElementById("auth-form");
+const authName = document.getElementById("auth-name");
+const authNameLabel = document.getElementById("auth-name-label");
+const authEmail = document.getElementById("auth-email");
+const authPassword = document.getElementById("auth-password");
+const authStatus = document.getElementById("auth-status");
+const authSubmit = document.getElementById("auth-submit");
+const authModeToggle = document.getElementById("auth-mode-toggle");
+const googleLoginBtn = document.getElementById("google-login-btn");
 
 let currentUser = null;
 let selectedChat = { type: "community", chatId: null, name: "Linker Community" };
 let activeCommunityListener = null;
 let activePrivateListener = null;
 let activePrivateRemovedListener = null;
+let authMode = "signin";
 
 function initials(name) {
     if (!name) return "L";
@@ -111,6 +126,9 @@ function renderConversationList(contacts) {
     conversationList.replaceChildren(renderCommunityItem());
 
     Object.entries(contacts || {}).forEach(([uid, contact]) => {
+        const row = document.createElement("div");
+        row.className = "contact-row";
+
         const item = document.createElement("button");
         item.type = "button";
         item.className = "conversation-item";
@@ -135,7 +153,17 @@ function renderConversationList(contacts) {
         details.append(name, preview);
         item.append(avatar, details);
         item.addEventListener("click", () => openPrivateChat(uid, contact));
-        conversationList.append(item);
+
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "remove-contact";
+        removeButton.textContent = "×";
+        removeButton.setAttribute("aria-label", `Remove ${contact.name || contact.email}`);
+        removeButton.title = "Remove contact";
+        removeButton.addEventListener("click", () => removeContact(uid, contact));
+
+        row.append(item, removeButton);
+        conversationList.append(row);
     });
 
     updateActiveConversation();
@@ -190,6 +218,27 @@ function openCommunityChat() {
 
 function getPrivateChatId(otherUid) {
     return [currentUser.uid, otherUid].sort().join("_");
+}
+
+async function removeContact(otherUid, contact) {
+    const contactName = contact.name || contact.email || "this contact";
+    if (!currentUser || !window.confirm(`Remove ${contactName} and delete your shared chat history?`)) return;
+
+    const chatId = getPrivateChatId(otherUid);
+    try {
+        await update(ref(database), {
+            [`contacts/${currentUser.uid}/${otherUid}`]: null,
+            [`contacts/${otherUid}/${currentUser.uid}`]: null,
+            [`privateChats/${chatId}`]: null
+        });
+
+        if (selectedChat.type === "private" && selectedChat.chatId === otherUid) {
+            openCommunityChat();
+        }
+    } catch (error) {
+        console.error("Could not remove contact:", error);
+        alert(`Could not remove contact: ${error.code || error.message || "Check Firebase database rules."}`);
+    }
 }
 
 function openPrivateChat(otherUid, contact) {
@@ -297,7 +346,10 @@ async function sendMessage() {
         messageInput.focus();
     } catch (error) {
         console.error(error);
-        alert("Could not send the message. Check your Firebase database rules.");
+        const detail = error.code === "PERMISSION_DENIED"
+            ? "Firebase denied this write. Verify that both contact UIDs are listed under this private chat's participants and publish the Realtime Database rules."
+            : error.message || "Check your internet connection and Firebase settings.";
+        alert(`Could not send the message: ${detail}`);
     }
 }
 
@@ -316,9 +368,38 @@ function loadContacts() {
 }
 
 function encodeEmailKey(email) {
-    return encodeURIComponent(email.toLowerCase())
-        .replace(/\./g, "%2E")
-        .replace(/%/g, "_");
+    return Array.from(new TextEncoder().encode(email.trim().toLowerCase()), byte =>
+        byte.toString(16).padStart(2, "0")
+    ).join("");
+}
+
+async function findRegisteredUserByEmail(email) {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const emailLookup = await get(ref(database, `userEmails/${encodeEmailKey(normalizedEmail)}`));
+    const indexedUid = emailLookup.exists() ? emailLookup.val() : null;
+
+    if (indexedUid) {
+        const indexedUser = await get(ref(database, `users/${indexedUid}`));
+        if (indexedUser.exists()) {
+            const profile = indexedUser.val();
+            if ((profile.email || "").trim().toLowerCase() === normalizedEmail) {
+                return { uid: indexedUid, profile };
+            }
+        }
+    }
+
+    const usersSnapshot = await get(ref(database, "users"));
+    if (!usersSnapshot.exists()) return null;
+
+    const users = usersSnapshot.val() || {};
+    for (const [uid, profile] of Object.entries(users)) {
+        if ((profile.email || "").trim().toLowerCase() === normalizedEmail) {
+            return { uid, profile };
+        }
+    }
+
+    return null;
 }
 
 async function addContact(event) {
@@ -343,23 +424,13 @@ async function addContact(event) {
     contactStatus.textContent = "Searching...";
 
     try {
-        const emailLookup = await get(ref(database, `userEmails/${encodeEmailKey(email)}`));
-        const foundUid = emailLookup.exists() ? emailLookup.val() : null;
+        const foundUser = await findRegisteredUserByEmail(email);
 
-        if (!foundUid) {
+        if (!foundUser) {
             contactStatus.textContent = "No Linker account found with that email.";
             contactStatus.classList.add("error");
             return;
         }
-
-        const userSnapshot = await get(ref(database, `users/${foundUid}`));
-        if (!userSnapshot.exists()) {
-            contactStatus.textContent = "This account profile is no longer available.";
-            contactStatus.classList.add("error");
-            return;
-        }
-
-        const foundUser = userSnapshot.val();
 
         const me = {
             name: currentUser.displayName || currentUser.email,
@@ -368,16 +439,16 @@ async function addContact(event) {
         };
 
         await update(ref(database), {
-            [`contacts/${currentUser.uid}/${foundUid}`]: foundUser,
-            [`contacts/${foundUid}/${currentUser.uid}`]: me,
-            [`privateChats/${getPrivateChatId(foundUid)}/participants/${currentUser.uid}`]: true,
-            [`privateChats/${getPrivateChatId(foundUid)}/participants/${foundUid}`]: true
+            [`contacts/${currentUser.uid}/${foundUser.uid}`]: foundUser.profile,
+            [`contacts/${foundUser.uid}/${currentUser.uid}`]: me,
+            [`privateChats/${getPrivateChatId(foundUser.uid)}/participants/${currentUser.uid}`]: true,
+            [`privateChats/${getPrivateChatId(foundUser.uid)}/participants/${foundUser.uid}`]: true
         });
 
-        contactStatus.textContent = `${foundUser.name || foundUser.email} was added.`;
+        contactStatus.textContent = `${foundUser.profile.name || foundUser.profile.email} was added.`;
         contactStatus.classList.add("success");
         contactEmail.value = "";
-        openPrivateChat(foundUid, foundUser);
+        openPrivateChat(foundUser.uid, foundUser.profile);
         setTimeout(() => closeContactModal(), 700);
     } catch (error) {
         console.error("Could not add contact:", error);
@@ -402,16 +473,91 @@ function closeContactModal() {
     contactEmail.value = "";
 }
 
+function openAuthModal() {
+    authMode = "signin";
+    authName.hidden = true;
+    authNameLabel.hidden = true;
+    authName.required = false;
+    authModal.hidden = false;
+    document.getElementById("auth-title").textContent = "Sign in to Linker";
+    document.getElementById("auth-description").textContent = "Use your email and password or continue with Google.";
+    authSubmit.textContent = "Sign in";
+    authPassword.autocomplete = "current-password";
+    authModeToggle.textContent = "Create a new account";
+    authStatus.textContent = "";
+    authStatus.className = "contact-status";
+    setTimeout(() => authEmail.focus(), 50);
+}
+
+function closeAuthModal() {
+    authModal.hidden = true;
+    authForm.reset();
+    authStatus.textContent = "";
+}
+
+function authErrorMessage(error) {
+    const messages = {
+        "auth/missing-display-name": "Enter the name you want people to see.",
+        "auth/email-already-in-use": "That email is already registered. Use Sign in instead.",
+        "auth/invalid-credential": "Incorrect email or password.",
+        "auth/invalid-email": "Enter a valid email address.",
+        "auth/user-not-found": "No account was found for that email.",
+        "auth/weak-password": "Use a password with at least 6 characters.",
+        "auth/popup-blocked": "Allow pop-ups and try Google sign-in again.",
+        "auth/popup-closed-by-user": "Google sign-in was cancelled.",
+        "auth/network-request-failed": "Check your internet connection and try again.",
+        "auth/operation-not-allowed": "Email/password sign-in is not enabled in Firebase Authentication.",
+        "auth/too-many-requests": "Too many attempts. Wait a moment and try again."
+    };
+    return messages[error.code] || `Could not authenticate: ${error.code || error.message}`;
+}
+
+async function submitAuth(event) {
+    event.preventDefault();
+
+    const email = authEmail.value.trim();
+    const password = authPassword.value;
+    authStatus.className = "contact-status";
+    authSubmit.disabled = true;
+
+    try {
+        if (authMode === "register") {
+            const displayName = authName.value.trim();
+            if (!displayName) {
+                throw { code: "auth/missing-display-name" };
+            }
+            const credential = await createUserWithEmailAndPassword(auth, email, password);
+            await updateProfile(credential.user, { displayName });
+            const profile = {
+                name: displayName,
+                email: email.toLowerCase(),
+                photoURL: credential.user.photoURL || null,
+                updatedAt: serverTimestamp()
+            };
+            await update(ref(database), {
+                [`users/${credential.user.uid}`]: profile,
+                [`userEmails/${encodeEmailKey(email)}`]: credential.user.uid
+            });
+            authStatus.textContent = "Account created. You are signed in.";
+            authStatus.classList.add("success");
+        } else {
+            await signInWithEmailAndPassword(auth, email, password);
+        }
+        setTimeout(closeAuthModal, 500);
+    } catch (error) {
+        console.error("Authentication failed:", error);
+        authStatus.textContent = authErrorMessage(error);
+        authStatus.classList.add("error");
+    } finally {
+        authSubmit.disabled = false;
+    }
+}
+
 loginBtn.addEventListener("click", async () => {
     if (currentUser) {
         await signOut(auth);
     } else {
-        try {
-            await signInWithPopup(auth, provider);
-        } catch (error) {
-            console.error(error);
-            alert(error.code === "auth/popup-blocked" ? "Please allow pop-ups and try again." : `Could not sign in: ${error.code || "unknown"}`);
-        }
+        openAuthModal();
     }
 });
 
@@ -424,12 +570,48 @@ addContactForm.addEventListener("submit", addContact);
 backToChats.addEventListener("click", () => document.querySelector(".app")?.classList.remove("show-conversation"));
 document.querySelectorAll("[data-close-modal]").forEach(element => element.addEventListener("click", closeContactModal));
 
+authModeToggle.addEventListener("click", () => {
+    authMode = authMode === "signin" ? "register" : "signin";
+    const registering = authMode === "register";
+    authName.hidden = !registering;
+    authNameLabel.hidden = !registering;
+    authName.required = registering;
+    document.getElementById("auth-title").textContent = registering ? "Create a Linker account" : "Sign in to Linker";
+    document.getElementById("auth-description").textContent = registering
+        ? "Enter an email and password to create your account."
+        : "Use your email and password or continue with Google.";
+    authSubmit.textContent = registering ? "Create account" : "Sign in";
+    authPassword.autocomplete = registering ? "new-password" : "current-password";
+    authPassword.value = "";
+    authModeToggle.textContent = registering ? "Already have an account? Sign in" : "Create a new account";
+    authStatus.textContent = "";
+});
+
+googleLoginBtn.addEventListener("click", async () => {
+    googleLoginBtn.disabled = true;
+    try {
+        await signInWithPopup(auth, provider);
+        closeAuthModal();
+    } catch (error) {
+        console.error("Google sign-in failed:", error);
+        authStatus.textContent = authErrorMessage(error);
+        authStatus.classList.add("error");
+    } finally {
+        googleLoginBtn.disabled = false;
+    }
+});
+
+authForm.addEventListener("submit", submitAuth);
+document.querySelectorAll("[data-close-auth]").forEach(element =>
+    element.addEventListener("click", closeAuthModal)
+);
+
 onAuthStateChanged(auth, async user => {
     currentUser = user;
 
     if (!user) {
         userInfo.textContent = "You are not logged in";
-        loginBtn.textContent = "Login with Google";
+        loginBtn.textContent = "Sign in";
         if (accountAvatar) {
             accountAvatar.textContent = "L";
             accountAvatar.replaceChildren();
@@ -465,16 +647,25 @@ onAuthStateChanged(auth, async user => {
 
     const email = (user.email || "").toLowerCase();
     const profile = {
-        name: user.displayName || user.email,
+        name: user.displayName || email || "Linker user",
         email,
         photoURL: user.photoURL || null,
         updatedAt: serverTimestamp()
     };
 
-    await update(ref(database), {
-        [`users/${user.uid}`]: profile,
-        [`userEmails/${encodeEmailKey(email)}`]: user.uid
-    });
+    try {
+        const updates = {
+            [`users/${user.uid}`]: profile
+        };
+        if (email) {
+            updates[`userEmails/${encodeEmailKey(email)}`] = user.uid;
+        }
+        await update(ref(database), updates);
+    } catch (error) {
+        console.error("Could not save the user profile:", error);
+        authStatus.textContent = authErrorMessage(error);
+        authStatus.classList.add("error");
+    }
 
     loadContacts();
     openCommunityChat();
