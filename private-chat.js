@@ -194,6 +194,23 @@ function stopChatListeners() {
     }
 }
 
+function showMessageReadError(error, chatType, chatId = null) {
+    const stillSelected = chatType === "community"
+        ? selectedChat.type === "community"
+        : selectedChat.type === "private" && getPrivateChatId(selectedChat.chatId) === chatId;
+    if (!stillSelected) return;
+
+    console.error("Could not receive messages:", error);
+    const reason = error.code === "PERMISSION_DENIED"
+        ? "Access denied. Confirm both users are chat participants and publish the database rules."
+        : error.message || "Check your connection and Firebase settings.";
+    chatStatus.textContent = "Unable to receive messages";
+    const errorNotice = document.createElement("div");
+    errorNotice.className = "message-error";
+    errorNotice.textContent = `Could not load messages: ${reason}`;
+    chatBox.append(errorNotice);
+}
+
 function openCommunityChat() {
     stopChatListeners();
     selectedChat = { type: "community", chatId: null, name: "Linker Community" };
@@ -207,10 +224,13 @@ function openCommunityChat() {
         const messagesQuery = query(ref(database, "messages"), limitToLast(100));
         activeCommunityListener = messagesQuery;
         onChildAdded(messagesQuery, snapshot => {
+            if (selectedChat.type !== "community") return;
             const data = snapshot.val();
-            displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "community");
+            if (data) displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "community");
+        }, error => showMessageReadError(error, "community"));
+        onChildRemoved(messagesQuery, snapshot => {
+            if (selectedChat.type === "community") removeMessageDisplay(snapshot.key);
         });
-        onChildRemoved(messagesQuery, snapshot => removeMessageDisplay(snapshot.key));
     }
 
     const appShell = document.querySelector(".app");
@@ -222,8 +242,9 @@ function openCommunityChat() {
     updateActiveConversation();
 }
 
-function getPrivateChatId(otherUid) {
-    return [currentUser.uid, otherUid].sort().join("_");
+function getPrivateChatId(otherUid, userUid = currentUser?.uid) {
+    if (!userUid || !otherUid) throw new Error("Both user IDs are required for a private chat.");
+    return [userUid, otherUid].sort().join("_");
 }
 
 async function removeContact(otherUid, contact) {
@@ -265,10 +286,15 @@ function openPrivateChat(otherUid, contact) {
     activePrivateRemovedListener = messagesQuery;
 
     onChildAdded(messagesQuery, snapshot => {
+        if (selectedChat.type !== "private" || getPrivateChatId(selectedChat.chatId) !== chatId) return;
         const data = snapshot.val();
-        displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "private", chatId);
+        if (data) displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "private", chatId);
+    }, error => showMessageReadError(error, "private", chatId));
+    onChildRemoved(messagesQuery, snapshot => {
+        if (selectedChat.type === "private" && getPrivateChatId(selectedChat.chatId) === chatId) {
+            removeMessageDisplay(snapshot.key);
+        }
     });
-    onChildRemoved(messagesQuery, snapshot => removeMessageDisplay(snapshot.key));
 
     document.querySelector(".app")?.classList.add("show-conversation");
     updateActiveConversation();
@@ -453,8 +479,8 @@ async function addContact(event) {
         await update(ref(database), {
             [`contacts/${currentUser.uid}/${foundUser.uid}`]: foundUser.profile,
             [`contacts/${foundUser.uid}/${currentUser.uid}`]: me,
-            [`privateChats/${getPrivateChatId(foundUser.uid)}/participants/${currentUser.uid}`]: true,
-            [`privateChats/${getPrivateChatId(foundUser.uid)}/participants/${foundUser.uid}`]: true
+            [`privateChats/${getPrivateChatId(foundUser.uid, currentUser.uid)}/participants/${currentUser.uid}`]: true,
+            [`privateChats/${getPrivateChatId(foundUser.uid, currentUser.uid)}/participants/${foundUser.uid}`]: true
         });
 
         contactStatus.textContent = `${foundUser.profile.name || foundUser.profile.email} was added.`;
@@ -464,9 +490,9 @@ async function addContact(event) {
         setTimeout(() => closeContactModal(), 700);
     } catch (error) {
         console.error("Could not add contact:", error);
-        const code = error.code ? `${error.code}: ` : "";
-        const detail = error.message || "Unknown Firebase error";
-        contactStatus.textContent = `${code}${detail}`;
+        contactStatus.textContent = error.code === "PERMISSION_DENIED"
+            ? "Firebase blocked adding the contact or creating the shared chat. Publish the latest database.rules.json rules, then try again."
+            : `${error.code ? `${error.code}: ` : ""}${error.message || "Unknown Firebase error"}`;
         contactStatus.classList.add("error");
     } finally {
         addContactSubmit.disabled = false;

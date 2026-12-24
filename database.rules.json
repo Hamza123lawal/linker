@@ -25,6 +25,7 @@
         ".read": "auth != null && data.child('participants').child(auth.uid).val() == true",
         ".write": "auth != null && (!data.exists() || data.child('participants').child(auth.uid).val() == true)",
         "messages": {
+          ".read": "auth != null && root.child('privateChats').child($chatId).child('participants').child(auth.uid).val() == true",
           "$messageId": {
             ".write": "auth != null && root.child('privateChats').child($chatId).child('participants').child(auth.uid).val() == true"
           }

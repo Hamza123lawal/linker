@@ -483,6 +483,19 @@ button { -webkit-tap-highlight-color: transparent; }
 .message-own { align-self: flex-end; }
 .message-other { align-self: flex-start; background: #fff; border-radius: 2px 8px 8px 8px; }
 
+.message-error {
+    align-self: center;
+    max-width: min(100%, 520px);
+    padding: 12px 16px;
+    color: #8f302b;
+    background: #fff2f0;
+    border: 1px solid #f3d2ce;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+
 .welcome-icon { display: none !important; }
 
 .chat-box {
