@@ -316,7 +316,9 @@ function loadContacts() {
 }
 
 function encodeEmailKey(email) {
-    return encodeURIComponent(email.toLowerCase()).replace(/%/g, "_");
+    return encodeURIComponent(email.toLowerCase())
+        .replace(/\./g, "%2E")
+        .replace(/%/g, "_");
 }
 
 async function addContact(event) {
