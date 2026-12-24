@@ -76,6 +76,7 @@ let selectedChat = { type: "community", chatId: null, name: "Linker Community" }
 let activeCommunityListener = null;
 let activePrivateListener = null;
 let activePrivateRemovedListener = null;
+let stopContactsListener = null;
 let authMode = "signin";
 
 function initials(name) {
@@ -212,7 +213,12 @@ function openCommunityChat() {
         onChildRemoved(messagesQuery, snapshot => removeMessageDisplay(snapshot.key));
     }
 
-    document.querySelector(".app")?.classList.remove("show-conversation");
+    const appShell = document.querySelector(".app");
+    if (window.matchMedia("(max-width: 800px)").matches) {
+        appShell?.classList.add("show-conversation");
+    } else {
+        appShell?.classList.remove("show-conversation");
+    }
     updateActiveConversation();
 }
 
@@ -354,16 +360,22 @@ async function sendMessage() {
 }
 
 function loadContacts() {
+    stopContactsListener?.();
+    stopContactsListener = null;
+
     if (!currentUser) {
         renderConversationList({});
         return;
     }
 
-    onValue(ref(database, `contacts/${currentUser.uid}`), snapshot => {
+    const uid = currentUser.uid;
+    stopContactsListener = onValue(ref(database, `contacts/${uid}`), snapshot => {
+        if (currentUser?.uid !== uid) return;
         renderConversationList(snapshot.val() || {});
     }, error => {
+        if (currentUser?.uid !== uid) return;
         console.error(error);
-        alert("Could not load contacts.");
+        alert(`Could not load contacts: ${error.code || error.message || "Check your Realtime Database rules."}`);
     });
 }
 
@@ -517,6 +529,7 @@ async function submitAuth(event) {
 
     const email = authEmail.value.trim();
     const password = authPassword.value;
+    let accountCreated = false;
     authStatus.className = "contact-status";
     authSubmit.disabled = true;
 
@@ -527,26 +540,40 @@ async function submitAuth(event) {
                 throw { code: "auth/missing-display-name" };
             }
             const credential = await createUserWithEmailAndPassword(auth, email, password);
-            await updateProfile(credential.user, { displayName });
+            accountCreated = true;
+            try {
+                await updateProfile(credential.user, { displayName });
+            } catch (profileError) {
+                console.warn("Account created, but the Auth display name could not be updated:", profileError);
+            }
+            authStatus.textContent = "Account created. You are signed in.";
+            authStatus.classList.add("success");
+
             const profile = {
                 name: displayName,
                 email: email.toLowerCase(),
                 photoURL: credential.user.photoURL || null,
                 updatedAt: serverTimestamp()
             };
-            await update(ref(database), {
-                [`users/${credential.user.uid}`]: profile,
-                [`userEmails/${encodeEmailKey(email)}`]: credential.user.uid
-            });
-            authStatus.textContent = "Account created. You are signed in.";
-            authStatus.classList.add("success");
+            try {
+                await update(ref(database), {
+                    [`users/${credential.user.uid}`]: profile,
+                    [`userEmails/${encodeEmailKey(email)}`]: credential.user.uid
+                });
+            } catch (databaseError) {
+                console.error("Account created, but database profile sync failed:", databaseError);
+                authStatus.textContent = "Account created and signed in, but the profile could not sync to Realtime Database. Check that the latest database rules are published.";
+                authStatus.className = "contact-status error";
+            }
         } else {
             await signInWithEmailAndPassword(auth, email, password);
         }
         setTimeout(closeAuthModal, 500);
     } catch (error) {
         console.error("Authentication failed:", error);
-        authStatus.textContent = authErrorMessage(error);
+        authStatus.textContent = accountCreated
+            ? "Account created and signed in, but some profile information could not be saved. Check Firebase Realtime Database rules."
+            : authErrorMessage(error);
         authStatus.classList.add("error");
     } finally {
         authSubmit.disabled = false;
@@ -607,6 +634,8 @@ document.querySelectorAll("[data-close-auth]").forEach(element =>
 );
 
 onAuthStateChanged(auth, async user => {
+    stopContactsListener?.();
+    stopContactsListener = null;
     currentUser = user;
 
     if (!user) {
@@ -663,7 +692,7 @@ onAuthStateChanged(auth, async user => {
         await update(ref(database), updates);
     } catch (error) {
         console.error("Could not save the user profile:", error);
-        authStatus.textContent = authErrorMessage(error);
+        authStatus.textContent = "You are signed in, but your profile could not sync to Realtime Database. Check that the latest database rules are published.";
         authStatus.classList.add("error");
     }
 
