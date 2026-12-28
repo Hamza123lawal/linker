@@ -93,6 +93,8 @@ const backgroundChatListeners = new Map();
 let backgroundListenerGeneration = 0;
 let notificationAudioContext = null;
 let messageNotificationRegistration = null;
+let unreadCounts = {};
+let lastReadAt = {};
 let authMode = "signin";
 let selectedAvatarId = "notionists:linker-neutral-01";
 let pendingAvatarId = selectedAvatarId;
@@ -281,8 +283,13 @@ function renderConversationList(contacts) {
         preview.className = "conversation-preview";
         preview.textContent = contact.email;
 
+        const unreadBadge = document.createElement("span");
+        unreadBadge.className = "unread-badge";
+        unreadBadge.dataset.unreadFor = uid;
+        updateUnreadBadge(unreadBadge, unreadCounts[uid] || 0);
+
         details.append(name, preview);
-        item.append(avatar, details);
+        item.append(avatar, details, unreadBadge);
         item.addEventListener("click", () => openPrivateChat(uid, contact));
 
         const removeButton = document.createElement("button");
@@ -298,6 +305,58 @@ function renderConversationList(contacts) {
     });
 
     updateActiveConversation();
+}
+
+function unreadStorageKey(kind) {
+    return `linker:${kind}:${currentUser?.uid || "guest"}`;
+}
+
+function loadUnreadState() {
+    try {
+        unreadCounts = JSON.parse(localStorage.getItem(unreadStorageKey("unread")) || "{}");
+        lastReadAt = JSON.parse(localStorage.getItem(unreadStorageKey("last-read")) || "{}");
+    } catch (error) {
+        console.warn("Could not load local unread-message counts:", error);
+        unreadCounts = {};
+        lastReadAt = {};
+    }
+}
+
+function saveUnreadState() {
+    try {
+        localStorage.setItem(unreadStorageKey("unread"), JSON.stringify(unreadCounts));
+        localStorage.setItem(unreadStorageKey("last-read"), JSON.stringify(lastReadAt));
+    } catch (error) {
+        console.warn("Could not save local unread-message counts:", error);
+    }
+}
+
+function updateUnreadBadge(badge, count) {
+    badge.textContent = count > 99 ? "99+" : count ? String(count) : "";
+    badge.hidden = count < 1;
+    badge.setAttribute("aria-label", count ? `${count} unread messages` : "No unread messages");
+}
+
+function setUnreadCount(uid, count) {
+    unreadCounts[uid] = Math.max(0, count);
+    conversationList.querySelectorAll(`[data-unread-for="${CSS.escape(uid)}"]`).forEach(badge => {
+        updateUnreadBadge(badge, unreadCounts[uid]);
+    });
+    saveUnreadState();
+}
+
+function markPrivateChatRead(uid) {
+    lastReadAt[uid] = Date.now();
+    setUnreadCount(uid, 0);
+}
+
+function receivePrivateMessage(uid, message) {
+    if (!currentUser || message.userId === currentUser.uid) return;
+    if (selectedChat.type === "private" && selectedChat.chatId === uid) {
+        markPrivateChatRead(uid);
+        return;
+    }
+    setUnreadCount(uid, (unreadCounts[uid] || 0) + 1);
 }
 
 function updateActiveConversation() {
@@ -447,15 +506,26 @@ function startBackgroundChatListeners(contacts) {
         let knownMessageIds = new Set();
         let initialized = false;
         backgroundChatListeners.set(chatId, messagesQuery);
+        if (!lastReadAt[uid]) lastReadAt[uid] = Date.now();
         onValue(messagesQuery, snapshot => {
             if (generation !== backgroundListenerGeneration || currentUser?.uid !== listenerUserId) return;
             const messages = snapshot.val() || {};
             const currentMessageIds = new Set(Object.keys(messages));
-            if (initialized) {
+            if (!initialized) {
+                const isOpen = selectedChat.type === "private" && selectedChat.chatId === uid;
+                const unreadAtStart = isOpen ? 0 : Object.values(messages).filter(message =>
+                    message && message.userId !== currentUser.uid && Number(message.timestamp) > lastReadAt[uid]
+                ).length;
+                if (isOpen) lastReadAt[uid] = Date.now();
+                setUnreadCount(uid, unreadAtStart);
+            } else {
                 currentMessageIds.forEach(messageId => {
                     if (knownMessageIds.has(messageId)) return;
                     const message = messages[messageId];
-                    if (message) notifyIncomingMessage(message, { uid, profile }, chatId);
+                    if (message) {
+                        receivePrivateMessage(uid, message);
+                        notifyIncomingMessage(message, { uid, profile }, chatId);
+                    }
                 });
             }
             knownMessageIds = currentMessageIds;
@@ -569,6 +639,7 @@ async function removeContact(otherUid, contact) {
 
 function openPrivateChat(otherUid, contact) {
     if (!currentUser) return;
+    markPrivateChatRead(otherUid);
     stopChatListeners();
     selectedChat = { type: "private", chatId: otherUid, name: contact.name || contact.email };
 
@@ -586,7 +657,10 @@ function openPrivateChat(otherUid, contact) {
     onChildAdded(messagesQuery, snapshot => {
         if (selectedChat.type !== "private" || getPrivateChatId(selectedChat.chatId) !== chatId) return;
         const data = snapshot.val();
-        if (data) displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "private", chatId);
+        if (data) {
+            receivePrivateMessage(otherUid, data);
+            displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "private", chatId);
+        }
     }, error => showMessageReadError(error, "private", chatId));
     onChildRemoved(messagesQuery, snapshot => {
         if (selectedChat.type === "private" && getPrivateChatId(selectedChat.chatId) === chatId) {
@@ -697,6 +771,14 @@ function loadContacts() {
     stopContactsListener = onValue(ref(database, `contacts/${uid}`), snapshot => {
         if (currentUser?.uid !== uid) return;
         const contacts = snapshot.val() || {};
+        const contactIds = new Set(Object.keys(contacts));
+        Object.keys(unreadCounts).forEach(contactUid => {
+            if (!contactIds.has(contactUid)) delete unreadCounts[contactUid];
+        });
+        Object.keys(lastReadAt).forEach(contactUid => {
+            if (!contactIds.has(contactUid)) delete lastReadAt[contactUid];
+        });
+        saveUnreadState();
         renderConversationList(contacts);
         startBackgroundChatListeners(contacts);
     }, error => {
@@ -1034,6 +1116,8 @@ onAuthStateChanged(auth, async user => {
     }
 
     if (!user) {
+        unreadCounts = {};
+        lastReadAt = {};
         document.body.classList.add("auth-required");
         userInfo.textContent = "You are not logged in";
         loginBtn.textContent = "Sign in";
@@ -1054,6 +1138,7 @@ onAuthStateChanged(auth, async user => {
         return;
     }
 
+    loadUnreadState();
     document.body.classList.remove("auth-required");
     userInfo.textContent = `You are logged in as ${user.displayName || user.email}`;
     loginBtn.textContent = "Log out";
