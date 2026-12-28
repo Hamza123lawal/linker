@@ -7,6 +7,7 @@ import {
     signInWithEmailAndPassword,
     signInWithPopup,
     signOut,
+    sendPasswordResetEmail,
     updateProfile
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
@@ -64,12 +65,22 @@ const authModal = document.getElementById("auth-modal");
 const authForm = document.getElementById("auth-form");
 const authName = document.getElementById("auth-name");
 const authNameLabel = document.getElementById("auth-name-label");
+const authAvatarChooser = document.getElementById("auth-avatar-chooser");
+const authAvatarPreview = document.getElementById("auth-avatar-preview");
+const chooseAvatarBtn = document.getElementById("choose-avatar-btn");
+const avatarModal = document.getElementById("avatar-modal");
+const avatarGrid = document.getElementById("avatar-grid");
+const avatarConfirm = document.getElementById("avatar-confirm");
+const resetEmailConfirmation = document.getElementById("reset-email-confirmation");
+const resetEmailAddress = document.getElementById("reset-email-address");
+const authSocialOptions = document.getElementById("auth-social-options");
 const authEmail = document.getElementById("auth-email");
 const authPassword = document.getElementById("auth-password");
 const authStatus = document.getElementById("auth-status");
 const authSubmit = document.getElementById("auth-submit");
 const authModeToggle = document.getElementById("auth-mode-toggle");
 const googleLoginBtn = document.getElementById("google-login-btn");
+const passwordResetBtn = document.getElementById("password-reset-btn");
 
 let currentUser = null;
 let selectedChat = { type: "community", chatId: null, name: "Linker Community" };
@@ -78,49 +89,136 @@ let activePrivateListener = null;
 let activePrivateRemovedListener = null;
 let stopContactsListener = null;
 let authMode = "signin";
+let selectedAvatarId = "notionists:linker-neutral-01";
+let pendingAvatarId = selectedAvatarId;
+let activeAvatarCategory = "feminine";
 
-function initials(name) {
-    if (!name) return "L";
-    return name.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase();
+const AVATAR_STYLES = {
+    feminine: {
+        style: "avataaars",
+        prefix: "linker-femme",
+        top: ["bigHair", "bob", "bun", "curly", "curvy", "dreads", "dreads01", "dreads02", "frida", "fro", "froBand", "longButNotTooLong", "miaWallace", "straight01", "straight02", "straightAndStrand"],
+        facialHairProbability: 0
+    },
+    masculine: {
+        style: "avataaars",
+        prefix: "linker-masc",
+        top: ["dreads01", "dreads02", "frizzle", "shaggy", "shaggyMullet", "shavedSides", "shortCurly", "shortFlat", "shortRound", "shortWaved", "sides", "theCaesar", "theCaesarAndSidePart"],
+        facialHair: ["beardLight", "beardMajestic", "beardMedium", "moustacheFancy", "moustacheMagnum"],
+        facialHairProbability: 35
+    },
+    neutral: {
+        style: "avataaars",
+        prefix: "linker-neutral",
+        top: ["bob", "bun", "curly", "dreads", "fro", "longButNotTooLong", "shaggy", "shortCurly", "shortFlat", "shortWaved", "straight01", "straight02"],
+        facialHairProbability: 0
+    }
+};
+
+const AVATAR_COLORS = {
+    backgrounds: ["ffb3c7", "ffc98b", "a9e5d0", "9ecbff", "c9b5ff", "ffe08a", "ffad91", "8fe0e8", "d8e994", "f4a8e8"],
+    hair: ["2c1b18", "724133", "a55728", "b58143", "d6b370", "c93305", "592454", "3eac2c"],
+    skin: ["614335", "ae5d29", "d08b5b", "edb98a", "f8d25c", "fd9841", "ffdbb4"],
+    clothes: ["25557c", "5199e4", "65c9ff", "ff488e", "ff5c5c", "a7ffc4", "ffdeb5", "8a79e6", "24a89b", "ef9b38"]
+};
+
+const AVATAR_LIBRARY = Object.entries(AVATAR_STYLES).flatMap(([category, config]) =>
+    Array.from({ length: 48 }, (_, index) => ({
+        id: `${config.style}:${config.prefix}-${String(index + 1).padStart(2, "0")}`,
+        category,
+        style: config.style,
+        seed: `${config.prefix}-${String(index + 1).padStart(2, "0")}`,
+        label: `${category[0].toUpperCase()}${category.slice(1)} avatar ${index + 1}`
+    }))
+);
+
+function avatarForId(id) {
+    const savedAvatar = AVATAR_LIBRARY.find(avatar => avatar.id === id);
+    if (savedAvatar) return savedAvatar;
+
+    const oldCategory = id?.includes("linker-femme")
+        ? "feminine"
+        : id?.includes("linker-masc")
+            ? "masculine"
+            : id?.includes("linker-neutral")
+                ? "neutral"
+                : null;
+    const oldIndex = Number(id?.match(/-(\d+)$/)?.[1]);
+    if (oldCategory && oldIndex) {
+        return AVATAR_LIBRARY.find(avatar => avatar.category === oldCategory && avatar.seed.endsWith(`-${String(oldIndex).padStart(2, "0")}`));
+    }
+    return AVATAR_LIBRARY.find(avatar => avatar.id === "avataaars:linker-neutral-01");
 }
 
-function makeWelcome(title, description) {
-    chatBox.replaceChildren();
-    const welcome = document.createElement("div");
-    welcome.className = "welcome-message";
-
-    const heading = document.createElement("h2");
-    heading.textContent = title;
-
-    const text = document.createElement("p");
-    text.textContent = description;
-
-    const note = document.createElement("span");
-    note.className = "encryption-note";
-    note.id = "welcome-note-text";
-    note.textContent = currentUser ? "You’re signed in and ready to chat" : "Sign in to join the conversation";
-
-    welcome.append(heading, text, note);
-    chatBox.append(welcome);
+function avatarUrl(id, size = 96) {
+    const avatar = avatarForId(id);
+    const index = Number(avatar.seed.match(/-(\d+)$/)?.[1] || 1) - 1;
+    const paletteIndex = index % AVATAR_COLORS.backgrounds.length;
+    const params = new URLSearchParams({
+        seed: avatar.seed,
+        size: String(size),
+        top: AVATAR_STYLES[avatar.category].top.join(","),
+        topProbability: "100",
+        backgroundColor: AVATAR_COLORS.backgrounds[paletteIndex],
+        hairColor: AVATAR_COLORS.hair[index % AVATAR_COLORS.hair.length],
+        skinColor: AVATAR_COLORS.skin[index % AVATAR_COLORS.skin.length],
+        clothesColor: AVATAR_COLORS.clothes[(index + (avatar.category === "masculine" ? 3 : avatar.category === "neutral" ? 6 : 0)) % AVATAR_COLORS.clothes.length],
+        facialHairProbability: String(AVATAR_STYLES[avatar.category].facialHairProbability),
+        ...(AVATAR_STYLES[avatar.category].facialHair ? { facialHair: AVATAR_STYLES[avatar.category].facialHair.join(",") } : {})
+    });
+    return `https://api.dicebear.com/9.x/${avatar.style}/svg?${params}`;
 }
 
-function renderCommunityItem() {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "conversation-item";
-    item.dataset.chatType = "community";
+function createAvatarImage(id, className = "") {
+    const image = document.createElement("img");
+    image.src = avatarUrl(id);
+    image.alt = "";
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+        image.hidden = true;
+        image.parentElement?.classList.add("avatar-unavailable");
+    }, { once: true });
+    if (className) image.className = className;
+    return image;
+}
 
-    const avatar = document.createElement("span");
-    avatar.className = "conversation-avatar community-avatar";
-    avatar.textContent = "L";
+function renderAccountAvatar(avatarId) {
+    if (!accountAvatar) return;
+    accountAvatar.replaceChildren(createAvatarImage(avatarId, "avatar-illustration"));
+}
 
-    const details = document.createElement("span");
-    details.className = "conversation-details";
-    details.innerHTML = '<span class="conversation-name">Linker Community</span><span class="conversation-preview">Tap to open the community chat</span>';
+function showAvatarPreview(avatarId) {
+    authAvatarPreview.replaceChildren(createAvatarImage(avatarId, "avatar-illustration"));
+}
 
-    item.append(avatar, details);
-    item.addEventListener("click", () => openCommunityChat());
-    return item;
+function chooseDefaultAvatar(uid = "") {
+    const index = [...uid].reduce((total, character) => total + character.charCodeAt(0), 0) % AVATAR_LIBRARY.length;
+    return AVATAR_LIBRARY[index].id;
+}
+
+function renderAvatarGrid(category) {
+    activeAvatarCategory = category;
+    avatarGrid.replaceChildren();
+    AVATAR_LIBRARY.filter(avatar => avatar.category === category).forEach(avatar => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "avatar-option";
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-label", avatar.label);
+        option.setAttribute("aria-selected", String(avatar.id === pendingAvatarId));
+        option.classList.toggle("selected", avatar.id === pendingAvatarId);
+        option.append(createAvatarImage(avatar.id, "avatar-illustration"));
+        option.addEventListener("click", () => {
+            pendingAvatarId = avatar.id;
+            renderAvatarGrid(activeAvatarCategory);
+        });
+        avatarGrid.append(option);
+    });
+    document.querySelectorAll("[data-avatar-category]").forEach(button => {
+        const active = button.dataset.avatarCategory === category;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-selected", String(active));
+    });
 }
 
 function renderConversationList(contacts) {
@@ -138,7 +236,7 @@ function renderConversationList(contacts) {
 
         const avatar = document.createElement("span");
         avatar.className = "conversation-avatar";
-        avatar.textContent = initials(contact.name || contact.email);
+        avatar.append(createAvatarImage(contact.avatarId || chooseDefaultAvatar(uid), "avatar-illustration"));
 
         const details = document.createElement("span");
         details.className = "conversation-details";
@@ -276,8 +374,7 @@ function openPrivateChat(otherUid, contact) {
     chatTitle.textContent = selectedChat.name;
     chatStatus.textContent = contact.email;
     headerTag.textContent = "PRIVATE";
-    chatAvatar.textContent = initials(selectedChat.name);
-    chatAvatar.style.background = "#7a9e8d";
+    chatAvatar.replaceChildren(createAvatarImage(contact.avatarId || chooseDefaultAvatar(otherUid), "avatar-illustration"));
     makeWelcome(`Chat with ${selectedChat.name}`, "This conversation is private to you and this contact.");
 
     const chatId = getPrivateChatId(otherUid);
@@ -473,7 +570,7 @@ async function addContact(event) {
         const me = {
             name: currentUser.displayName || currentUser.email,
             email: (currentUser.email || "").toLowerCase(),
-            photoURL: currentUser.photoURL || null
+            avatarId: selectedAvatarId
         };
 
         await update(ref(database), {
@@ -516,6 +613,12 @@ function openAuthModal() {
     authName.hidden = true;
     authNameLabel.hidden = true;
     authName.required = false;
+    authAvatarChooser.hidden = true;
+    resetEmailConfirmation.hidden = true;
+    authSocialOptions.hidden = false;
+    authPassword.hidden = false;
+    authPassword.required = true;
+    passwordResetBtn.hidden = false;
     authModal.hidden = false;
     document.getElementById("auth-title").textContent = "Sign in to Linker";
     document.getElementById("auth-description").textContent = "Use your email and password or continue with Google.";
@@ -560,8 +663,18 @@ async function submitAuth(event) {
     authSubmit.disabled = true;
 
     try {
+        if (authMode === "reset") {
+            await sendPasswordResetEmail(auth, email);
+            resetEmailAddress.textContent = email;
+            resetEmailConfirmation.hidden = false;
+            authStatus.textContent = "";
+            authSubmit.textContent = "Resend reset email";
+            return;
+        }
+
         if (authMode === "register") {
             const displayName = authName.value.trim();
+            const signupAvatarId = selectedAvatarId;
             if (!displayName) {
                 throw { code: "auth/missing-display-name" };
             }
@@ -578,7 +691,7 @@ async function submitAuth(event) {
             const profile = {
                 name: displayName,
                 email: email.toLowerCase(),
-                photoURL: credential.user.photoURL || null,
+                avatarId: signupAvatarId,
                 updatedAt: serverTimestamp()
             };
             try {
@@ -624,11 +737,25 @@ backToChats.addEventListener("click", () => document.querySelector(".app")?.clas
 document.querySelectorAll("[data-close-modal]").forEach(element => element.addEventListener("click", closeContactModal));
 
 authModeToggle.addEventListener("click", () => {
+    if (authMode === "reset") {
+        openAuthModal();
+        return;
+    }
     authMode = authMode === "signin" ? "register" : "signin";
     const registering = authMode === "register";
     authName.hidden = !registering;
     authNameLabel.hidden = !registering;
     authName.required = registering;
+    authAvatarChooser.hidden = !registering;
+    if (registering) {
+        selectedAvatarId = AVATAR_LIBRARY.find(avatar => avatar.category === "feminine").id;
+        showAvatarPreview(selectedAvatarId);
+    }
+    resetEmailConfirmation.hidden = true;
+    authSocialOptions.hidden = false;
+    authPassword.hidden = false;
+    authPassword.required = true;
+    passwordResetBtn.hidden = registering;
     document.getElementById("auth-title").textContent = registering ? "Create a Linker account" : "Sign in to Linker";
     document.getElementById("auth-description").textContent = registering
         ? "Enter an email and password to create your account."
@@ -670,7 +797,8 @@ onAuthStateChanged(auth, async user => {
         if (accountAvatar) {
             accountAvatar.textContent = "L";
             accountAvatar.replaceChildren();
-            accountAvatar.textContent = "L";
+            accountAvatar.removeAttribute("role");
+            accountAvatar.removeAttribute("tabindex");
         }
         addContactOpen.disabled = true;
         messageInput.disabled = true;
@@ -684,27 +812,26 @@ onAuthStateChanged(auth, async user => {
 
     userInfo.textContent = `You are logged in as ${user.displayName || user.email}`;
     loginBtn.textContent = "Log out";
-    if (accountAvatar) {
-        accountAvatar.replaceChildren();
-        if (user.photoURL) {
-            const photo = document.createElement("img");
-            photo.src = user.photoURL;
-            photo.alt = "";
-            accountAvatar.append(photo);
-        } else {
-            accountAvatar.textContent = initials(user.displayName || user.email);
-        }
-    }
     addContactOpen.disabled = false;
     messageInput.disabled = false;
     messageInput.placeholder = "Type a message";
     sendBtn.disabled = false;
 
     const email = (user.email || "").toLowerCase();
+    let existingAvatarId = "";
+    try {
+        const existingProfile = await get(ref(database, `users/${user.uid}`));
+        existingAvatarId = existingProfile.val()?.avatarId || "";
+    } catch (error) {
+        console.warn("Could not load saved avatar; using a default:", error);
+    }
+    selectedAvatarId = existingAvatarId || (authMode === "register" ? selectedAvatarId : chooseDefaultAvatar(user.uid));
+    renderAccountAvatar(selectedAvatarId);
+
     const profile = {
         name: user.displayName || email || "Linker user",
         email,
-        photoURL: user.photoURL || null,
+        avatarId: selectedAvatarId,
         updatedAt: serverTimestamp()
     };
 
@@ -724,4 +851,90 @@ onAuthStateChanged(auth, async user => {
 
     loadContacts();
     openCommunityChat();
+});
+
+passwordResetBtn.addEventListener("click", () => {
+    authMode = "reset";
+    resetEmailConfirmation.hidden = true;
+    authPassword.hidden = true;
+    authPassword.required = false;
+    authName.hidden = true;
+    authNameLabel.hidden = true;
+    authAvatarChooser.hidden = true;
+    authSocialOptions.hidden = true;
+    passwordResetBtn.hidden = true;
+    authSubmit.textContent = "Send reset link";
+    authModeToggle.textContent = "Back to sign in";
+    document.getElementById("auth-title").textContent = "Reset your password";
+    document.getElementById("auth-description").textContent = "We’ll email you a secure link to choose a new password.";
+    authStatus.textContent = "";
+    authStatus.className = "contact-status";
+});
+
+function openAvatarPicker() {
+    if (!currentUser && authMode !== "register") return;
+    pendingAvatarId = selectedAvatarId;
+    renderAvatarGrid(avatarForId(pendingAvatarId).category);
+    avatarModal.hidden = false;
+}
+
+function closeAvatarPicker() {
+    avatarModal.hidden = true;
+}
+
+chooseAvatarBtn.addEventListener("click", openAvatarPicker);
+if (accountAvatar) {
+    accountAvatar.style.cursor = "pointer";
+    accountAvatar.title = "Choose an avatar";
+    accountAvatar.setAttribute("role", "button");
+    accountAvatar.setAttribute("tabindex", "0");
+    accountAvatar.addEventListener("click", openAvatarPicker);
+    accountAvatar.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openAvatarPicker();
+        }
+    });
+}
+
+document.querySelectorAll("[data-close-avatar]").forEach(element => element.addEventListener("click", closeAvatarPicker));
+document.querySelectorAll("[data-avatar-category]").forEach(button => {
+    button.addEventListener("click", () => renderAvatarGrid(button.dataset.avatarCategory));
+});
+
+avatarConfirm.addEventListener("click", async () => {
+    selectedAvatarId = pendingAvatarId;
+    if (!currentUser || !authModal.hidden) {
+        showAvatarPreview(selectedAvatarId);
+        closeAvatarPicker();
+        return;
+    }
+
+    avatarConfirm.disabled = true;
+    userInfo.textContent = "Saving avatar…";
+    try {
+        const updates = {
+            [`users/${currentUser.uid}/avatarId`]: selectedAvatarId,
+            [`users/${currentUser.uid}/updatedAt`]: serverTimestamp()
+        };
+        const contactsSnapshot = await get(ref(database, `contacts/${currentUser.uid}`));
+        Object.keys(contactsSnapshot.val() || {}).forEach(contactUid => {
+            updates[`contacts/${contactUid}/${currentUser.uid}/avatarId`] = selectedAvatarId;
+        });
+        await update(ref(database), updates);
+        renderAccountAvatar(selectedAvatarId);
+        closeAvatarPicker();
+        userInfo.textContent = `You are logged in as ${currentUser.displayName || currentUser.email}`;
+        if (selectedChat.type === "private") {
+            const selectedContact = contactsSnapshot.val()?.[selectedChat.chatId];
+            if (selectedContact) openPrivateChat(selectedChat.chatId, { ...selectedContact, avatarId: selectedAvatarId });
+        }
+        if (currentUser) loadContacts();
+    } catch (error) {
+        console.error("Could not save avatar selection:", error);
+        userInfo.textContent = "Could not save avatar";
+        window.alert("Could not save your avatar. Please check your connection and try again.");
+    } finally {
+        avatarConfirm.disabled = false;
+    }
 });

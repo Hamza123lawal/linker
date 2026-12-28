@@ -111,23 +111,59 @@
                     <label id="auth-name-label" for="auth-name" hidden>Your name</label>
                     <input id="auth-name" type="text" placeholder="How should people know you?" autocomplete="name" maxlength="60" hidden>
 
+                    <div class="auth-avatar-chooser" id="auth-avatar-chooser" hidden>
+                        <span id="auth-avatar-preview" class="auth-avatar-preview" aria-hidden="true"></span>
+                        <div class="auth-avatar-copy"><strong>Choose your avatar</strong><small>Pick an illustrated profile character</small></div>
+                        <button id="choose-avatar-btn" class="avatar-choice-button" type="button">Browse avatars</button>
+                    </div>
+
                     <label for="auth-email">Email address</label>
                     <input id="auth-email" type="email" placeholder="name@example.com" autocomplete="email" required>
 
                     <label for="auth-password">Password</label>
                     <input id="auth-password" type="password" placeholder="At least 6 characters" autocomplete="current-password" minlength="6" required>
 
+                    <button id="password-reset-btn" class="auth-secondary reset-password" type="button">Forgot password?</button>
+                    <div id="reset-email-confirmation" class="reset-email-confirmation" aria-live="polite" hidden>
+                        <span class="reset-mail-icon" aria-hidden="true">✉</span>
+                        <strong>Check your inbox</strong>
+                        <span id="reset-email-address"></span>
+                        <small>If the address is registered, Firebase will send a secure password reset link. Check spam too.</small>
+                    </div>
                     <p id="auth-status" class="contact-status" aria-live="polite"></p>
                     <button id="auth-submit" class="modal-submit" type="submit">Sign in</button>
                     <button id="auth-mode-toggle" class="auth-secondary" type="button">Create a new account</button>
-                    <div class="auth-divider"><span>or</span></div>
-                    <button id="google-login-btn" class="google-login-btn" type="button">Continue with Google</button>
+                    <div id="auth-social-options">
+                        <div class="auth-divider"><span>or</span></div>
+                        <button id="google-login-btn" class="google-login-btn" type="button">Continue with Google</button>
+                    </div>
                 </form>
+            </div>
+
+            <div id="avatar-modal" class="modal avatar-modal" role="dialog" aria-modal="true" aria-labelledby="avatar-modal-title" hidden>
+                <div class="modal-backdrop" data-close-avatar></div>
+                <section class="avatar-modal-card">
+                    <button class="modal-close" type="button" aria-label="Close avatar picker" data-close-avatar>×</button>
+                    <span class="avatar-modal-kicker">MAKE IT YOURS</span>
+                    <h2 id="avatar-modal-title">Choose your avatar</h2>
+                    <p>Browse 144 illustrated characters from DiceBear. Your selection can be changed anytime.</p>
+                    <div class="avatar-categories" role="tablist" aria-label="Avatar styles">
+                        <button class="avatar-category active" type="button" role="tab" aria-selected="true" data-avatar-category="feminine">Female</button>
+                        <button class="avatar-category" type="button" role="tab" aria-selected="false" data-avatar-category="masculine">Male</button>
+                        <button class="avatar-category" type="button" role="tab" aria-selected="false" data-avatar-category="neutral">Neutral</button>
+                    </div>
+                    <div id="avatar-grid" class="avatar-grid" role="listbox" aria-label="Available avatars"></div>
+                    <div class="avatar-modal-actions">
+                        <button class="auth-secondary" type="button" data-close-avatar>Cancel</button>
+                        <button id="avatar-confirm" class="modal-submit" type="button">Use this avatar</button>
+                    </div>
+                    <small class="avatar-credit">Avatar illustrations by DiceBear</small>
+                </section>
             </div>
         </div>
     </div>
 
-    <script type="module" src="private-chat.js?v=12"></script>
+    <script type="module" src="private-chat.js?v=16"></script>
 
 </body>
 
