@@ -675,6 +675,8 @@ function closeContactModal() {
 
 function openAuthModal() {
     authMode = "signin";
+    document.body.classList.add("auth-required");
+    authModal.classList.add("auth-landing");
     authName.hidden = true;
     authNameLabel.hidden = true;
     authName.required = false;
@@ -685,8 +687,8 @@ function openAuthModal() {
     authPassword.required = true;
     passwordResetBtn.hidden = false;
     authModal.hidden = false;
-    document.getElementById("auth-title").textContent = "Sign in to Linker";
-    document.getElementById("auth-description").textContent = "Use your email and password or continue with Google.";
+    document.getElementById("auth-title").textContent = currentUser ? "Sign in to Linker" : "Welcome to Linker";
+    document.getElementById("auth-description").textContent = "Sign in or create an account to connect with your people.";
     authSubmit.textContent = "Sign in";
     authPassword.autocomplete = "current-password";
     authModeToggle.textContent = "Create a new account";
@@ -697,6 +699,7 @@ function openAuthModal() {
 
 function closeAuthModal() {
     authModal.hidden = true;
+    authModal.classList.remove("auth-landing");
     authForm.reset();
     authStatus.textContent = "";
 }
@@ -857,6 +860,7 @@ onAuthStateChanged(auth, async user => {
     currentUser = user;
 
     if (!user) {
+        document.body.classList.add("auth-required");
         userInfo.textContent = "You are not logged in";
         loginBtn.textContent = "Sign in";
         if (accountAvatar) {
@@ -872,9 +876,11 @@ onAuthStateChanged(auth, async user => {
         stopChatListeners();
         renderConversationList({});
         openCommunityChat();
+        openAuthModal();
         return;
     }
 
+    document.body.classList.remove("auth-required");
     userInfo.textContent = `You are logged in as ${user.displayName || user.email}`;
     loginBtn.textContent = "Log out";
     addContactOpen.disabled = false;

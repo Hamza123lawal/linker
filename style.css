@@ -998,6 +998,151 @@ body {
     overflow-y: auto;
 }
 
+.auth-landing {
+    z-index: 60;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 18% 18%, rgba(34, 211, 238, .16), transparent 38%),
+        radial-gradient(ellipse at 82% 86%, rgba(139, 92, 246, .18), transparent 42%),
+        var(--navy-deep);
+}
+
+.avatar-modal {
+    z-index: 80;
+}
+
+.auth-landing .modal-backdrop,
+.auth-landing .modal-close {
+    display: none;
+}
+
+.auth-landing .modal-card {
+    width: min(100%, 440px);
+    max-height: 100%;
+    overflow: hidden;
+    padding: clamp(26px, 5vw, 42px);
+    background: rgba(16, 29, 51, .92) !important;
+    border: 1px solid rgba(152, 162, 179, .16);
+    border-radius: 22px;
+    box-shadow: 0 28px 90px rgba(0, 0, 0, .38) !important;
+    backdrop-filter: blur(18px);
+}
+
+.auth-landing .modal-icon {
+    width: 58px;
+    height: 58px;
+    margin-bottom: 22px;
+    font-size: 0;
+}
+
+.auth-landing .modal-icon::before {
+    content: "L";
+    font-size: 27px;
+    font-weight: 700;
+}
+
+.auth-welcome-kicker {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--cyan);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+}
+
+.auth-landing .modal-card h2 {
+    font-size: clamp(25px, 5vw, 30px);
+    letter-spacing: -.7px;
+}
+
+.auth-landing .modal-card > p {
+    margin: 8px 0 22px;
+    line-height: 1.55;
+}
+
+body.auth-required .app-header,
+body.auth-required .app-body {
+    visibility: hidden;
+}
+
+@media (max-width: 520px) {
+    .auth-landing {
+        padding: 18px;
+    }
+
+    .auth-landing .modal-card {
+        padding: 26px 22px;
+        border-radius: 19px;
+    }
+}
+
+@media (max-height: 760px) {
+    .auth-landing .modal-card {
+        padding: 20px 24px;
+    }
+
+    .auth-landing .modal-icon {
+        width: 42px;
+        height: 42px;
+        margin-bottom: 12px;
+    }
+
+    .auth-landing .modal-icon::before {
+        font-size: 21px;
+    }
+
+    .auth-welcome-kicker {
+        margin-bottom: 4px;
+    }
+
+    .auth-landing .modal-card > p {
+        margin: 4px 0 12px;
+    }
+
+    .auth-landing .modal-card label:not([hidden]) {
+        margin-top: 8px;
+        margin-bottom: 5px;
+    }
+
+    .auth-landing .modal-card input {
+        height: 42px;
+    }
+
+    .auth-landing .auth-secondary {
+        margin-top: 4px;
+        padding: 5px;
+    }
+
+    .auth-landing .auth-divider {
+        margin: 5px 0;
+    }
+
+    .auth-landing .google-login-btn,
+    .auth-landing .modal-submit {
+        height: 42px;
+    }
+
+    .auth-landing .contact-status {
+        min-height: 14px;
+        margin: 4px 0 7px;
+    }
+}
+
+@media (max-height: 600px) {
+    .auth-landing .modal-icon,
+    .auth-landing .auth-welcome-kicker {
+        display: none;
+    }
+
+    .auth-landing .modal-card {
+        padding: 16px 22px;
+    }
+
+    .auth-landing .modal-card > p {
+        margin-bottom: 8px;
+    }
+}
+
 @media (max-width: 800px) {
     .app-shell {
         padding: 0;
