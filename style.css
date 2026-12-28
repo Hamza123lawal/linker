@@ -142,7 +142,7 @@ body,
 
 .message { background: var(--navy-bubble) !important; }
 .message-own { background: var(--navy-bubble-own) !important; }
-.message-other { background: var(--navy-bubble) !important; }
+.message_other { background: var(--navy-bubble) !important; }
 .message-time { color: var(--muted-grey) !important; }
 
 .sidebar,
@@ -159,6 +159,19 @@ body,
 .modal-card > p { color: var(--muted-grey) !important; }
 .welcome-message { background: rgba(26, 43, 71, .96) !important; }
 .encryption-note { background: rgba(34, 211, 238, .08) !important; }
+
+/* Chat text and authentication input text */
+.message,
+.message-own,
+.message-other,
+#message-input {
+    color: #ffffff !important;
+}
+
+#auth-modal input,
+#add-contact-modal input {
+    color: #111111 !important;
+}
 
 @media (max-width: 800px) {
     body { background: var(--navy-deep) !important; }
