@@ -92,6 +92,7 @@ let stopContactsListener = null;
 const backgroundChatListeners = new Map();
 let backgroundListenerGeneration = 0;
 let notificationAudioContext = null;
+let messageNotificationRegistration = null;
 let authMode = "signin";
 let selectedAvatarId = "notionists:linker-neutral-01";
 let pendingAvatarId = selectedAvatarId;
@@ -334,14 +335,19 @@ function updateNotificationButton() {
     const hasNotifications = "Notification" in window;
     const permission = hasNotifications ? Notification.permission : "unsupported";
     notificationBtn.hidden = !currentUser || (!hasNotifications && !(window.AudioContext || window.webkitAudioContext));
-    notificationBtn.textContent = permission === "granted" ? "Alerts on" : "Enable alerts";
-    notificationBtn.disabled = permission === "denied";
+    notificationBtn.textContent = permission === "granted" ? "Alerts on" : permission === "denied" ? "Sound only" : "Enable alerts";
+    notificationBtn.disabled = false;
     notificationBtn.title = permission === "denied"
         ? "Allow notifications for this site in your browser settings"
         : "Get message alerts and sound while Linker is in the background";
 }
 
 async function enableMessageAlerts() {
+    let permissionRequest;
+    if ("Notification" in window && Notification.permission === "default") {
+        // Request synchronously from the click handler before awaiting audio setup.
+        permissionRequest = Notification.requestPermission();
+    }
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (AudioContextClass && !notificationAudioContext) {
         notificationAudioContext = new AudioContextClass();
@@ -349,10 +355,21 @@ async function enableMessageAlerts() {
     if (notificationAudioContext?.state === "suspended") {
         await notificationAudioContext.resume();
     }
-    if ("Notification" in window && Notification.permission === "default") {
-        await Notification.requestPermission();
+    if (permissionRequest) {
+        await permissionRequest;
     }
+    await registerMessageNotificationWorker();
     updateNotificationButton();
+}
+
+async function registerMessageNotificationWorker() {
+    if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+    try {
+        await navigator.serviceWorker.register("./service-worker.js");
+        messageNotificationRegistration = await navigator.serviceWorker.ready;
+    } catch (error) {
+        console.warn("Could not register the notification service worker:", error);
+    }
 }
 
 function playMessageAlert() {
@@ -392,21 +409,28 @@ function notifyIncomingMessage(message, contact, chatId) {
     playMessageAlert();
 
     if ("Notification" in window && Notification.permission === "granted") {
-        try {
-            const notice = new Notification(`New message from ${senderName}`, {
-                body: messageText,
-                icon: "./img/logo.png",
-                tag: `linker-${chatId}`,
-                renotify: true
-            });
-            notice.onclick = () => {
-                window.focus();
-                openPrivateChat(contact.uid, contact.profile);
-                notice.close();
-            };
-            window.setTimeout(() => notice.close(), 8000);
-        } catch (error) {
-            console.warn("This browser requires a service worker to show notifications:", error);
+        const options = {
+            body: messageText,
+            icon: "./img/logo.png",
+            tag: `linker-${chatId}`,
+            renotify: true,
+            data: { contactUid: contact.uid, contactProfile: contact.profile }
+        };
+        if (messageNotificationRegistration) {
+            messageNotificationRegistration.showNotification(`New message from ${senderName}`, options)
+                .catch(error => console.warn("Could not show a message notification:", error));
+        } else {
+            try {
+                const notice = new Notification(`New message from ${senderName}`, options);
+                notice.onclick = () => {
+                    window.focus();
+                    openPrivateChat(contact.uid, contact.profile);
+                    notice.close();
+                };
+                window.setTimeout(() => notice.close(), 8000);
+            } catch (error) {
+                console.warn("Could not show a message notification:", error);
+            }
         }
     }
 }
@@ -420,21 +444,24 @@ function startBackgroundChatListeners(contacts) {
     Object.entries(contacts || {}).forEach(([uid, profile]) => {
         const chatId = getPrivateChatId(uid);
         const messagesQuery = query(ref(database, `privateChats/${chatId}/messages`), limitToLast(100));
-        get(messagesQuery).then(snapshot => {
+        let knownMessageIds = new Set();
+        let initialized = false;
+        backgroundChatListeners.set(chatId, messagesQuery);
+        onValue(messagesQuery, snapshot => {
             if (generation !== backgroundListenerGeneration || currentUser?.uid !== listenerUserId) return;
-            const existingMessageIds = new Set(Object.keys(snapshot.val() || {}));
-            onChildAdded(messagesQuery, messageSnapshot => {
-                if (generation !== backgroundListenerGeneration || currentUser?.uid !== listenerUserId) return;
-                const message = messageSnapshot.val();
-                if (!message || existingMessageIds.has(messageSnapshot.key)) return;
-                existingMessageIds.add(messageSnapshot.key);
-                notifyIncomingMessage(message, { uid, profile }, chatId);
-            }, error => {
-                console.error(`Could not monitor incoming messages for ${profile.name || profile.email}:`, error);
-            });
-            backgroundChatListeners.set(chatId, messagesQuery);
-        }).catch(error => {
-            console.error(`Could not initialize incoming-message monitoring for ${profile.name || profile.email}:`, error);
+            const messages = snapshot.val() || {};
+            const currentMessageIds = new Set(Object.keys(messages));
+            if (initialized) {
+                currentMessageIds.forEach(messageId => {
+                    if (knownMessageIds.has(messageId)) return;
+                    const message = messages[messageId];
+                    if (message) notifyIncomingMessage(message, { uid, profile }, chatId);
+                });
+            }
+            knownMessageIds = currentMessageIds;
+            initialized = true;
+        }, error => {
+            console.error(`Could not monitor incoming messages for ${profile.name || profile.email}:`, error);
         });
     });
 }
@@ -988,12 +1015,23 @@ document.querySelectorAll("[data-close-auth]").forEach(element =>
     element.addEventListener("click", closeAuthModal)
 );
 
+if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", event => {
+        if (event.data?.type !== "open-private-chat" || !currentUser) return;
+        const contact = event.data.contactProfile || {};
+        openPrivateChat(event.data.contactUid, contact);
+    });
+}
+
 onAuthStateChanged(auth, async user => {
     stopContactsListener?.();
     stopContactsListener = null;
     stopBackgroundChatListeners();
     currentUser = user;
     updateNotificationButton();
+    if (user && "Notification" in window && Notification.permission === "granted") {
+        registerMessageNotificationWorker();
+    }
 
     if (!user) {
         document.body.classList.add("auth-required");
