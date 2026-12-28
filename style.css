@@ -300,6 +300,22 @@ button { -webkit-tap-highlight-color: transparent; }
 
 #login-btn:hover { background: #008f72; transform: translateY(-1px); }
 
+.notification-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    color: var(--cyan);
+    background: rgba(34, 211, 238, .1);
+    border: 1px solid rgba(34, 211, 238, .3);
+    border-radius: 20px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.notification-btn:hover:not(:disabled) { background: rgba(34, 211, 238, .18); }
+.notification-btn:disabled { cursor: not-allowed; opacity: .6; }
+
 .app-body {
     display: flex;
     flex: 1;
@@ -898,6 +914,7 @@ button { -webkit-tap-highlight-color: transparent; }
     .brand-mark { width: 35px; height: 35px; }
     .account-avatar { width: 35px; height: 35px; font-size: 15px; }
     .login-area { gap: 8px; }
+    .notification-btn { min-height: 32px; padding: 0 8px; font-size: 10px; }
     .account-label { font-size: 11px; }
     #user-info { max-width: 29vw; font-size: 10px; }
     #login-btn { min-height: 35px; margin-left: 1px; padding: 0 11px; font-size: 11px; }
@@ -921,6 +938,7 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 380px) {
     .account-copy { display: none; }
     .header-tag { display: none; }
+    .notification-btn { max-width: 78px; overflow: hidden; text-overflow: ellipsis; }
 }
 
 @media (max-width: 800px) {
