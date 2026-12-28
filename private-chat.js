@@ -221,6 +221,33 @@ function renderAvatarGrid(category) {
     });
 }
 
+function renderCommunityItem() {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "conversation-item";
+    item.dataset.chatType = "community";
+    item.addEventListener("click", openCommunityChat);
+
+    const avatar = document.createElement("span");
+    avatar.className = "conversation-avatar community-avatar";
+    avatar.textContent = "L";
+
+    const details = document.createElement("span");
+    details.className = "conversation-details";
+
+    const name = document.createElement("span");
+    name.className = "conversation-name";
+    name.textContent = "Linker Community";
+
+    const preview = document.createElement("span");
+    preview.className = "conversation-preview";
+    preview.textContent = "Tap to open the community chat";
+
+    details.append(name, preview);
+    item.append(avatar, details);
+    return item;
+}
+
 function renderConversationList(contacts) {
     conversationList.replaceChildren(renderCommunityItem());
 
@@ -300,13 +327,40 @@ function showMessageReadError(error, chatType, chatId = null) {
 
     console.error("Could not receive messages:", error);
     const reason = error.code === "PERMISSION_DENIED"
-        ? "Access denied. Confirm both users are chat participants and publish the database rules."
+        ? chatType === "community"
+            ? "Firebase denied access to community messages. Sign in and publish the latest database.rules.json rules to the configured Realtime Database."
+            : "Firebase denied access to this private chat. Confirm both users are listed as participants and publish the latest database.rules.json rules."
         : error.message || "Check your connection and Firebase settings.";
     chatStatus.textContent = "Unable to receive messages";
     const errorNotice = document.createElement("div");
     errorNotice.className = "message-error";
     errorNotice.textContent = `Could not load messages: ${reason}`;
     chatBox.append(errorNotice);
+}
+
+function makeWelcome(title, message) {
+    const welcome = document.createElement("div");
+    welcome.className = "welcome-message";
+
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+
+    const description = document.createElement("p");
+    description.textContent = message;
+
+    const note = document.createElement("span");
+    note.className = "encryption-note";
+    const icon = document.createElement("span");
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "🔒";
+    const noteText = document.createElement("span");
+    noteText.textContent = selectedChat.type === "private"
+        ? "Only you and this contact can see these messages"
+        : currentUser ? "You’re signed in and ready to chat" : "Sign in to join the conversation";
+    note.append(icon, noteText);
+
+    welcome.append(heading, description, note);
+    chatBox.replaceChildren(welcome);
 }
 
 function openCommunityChat() {
@@ -573,22 +627,33 @@ async function addContact(event) {
             avatarId: selectedAvatarId
         };
 
-        await update(ref(database), {
-            [`contacts/${currentUser.uid}/${foundUser.uid}`]: foundUser.profile,
-            [`contacts/${foundUser.uid}/${currentUser.uid}`]: me,
-            [`privateChats/${getPrivateChatId(foundUser.uid, currentUser.uid)}/participants/${currentUser.uid}`]: true,
-            [`privateChats/${getPrivateChatId(foundUser.uid, currentUser.uid)}/participants/${foundUser.uid}`]: true
-        });
+        await set(ref(database, `contacts/${currentUser.uid}/${foundUser.uid}`), foundUser.profile);
+        loadContacts();
+        contactEmail.value = "";
+
+        await set(ref(database, `contacts/${foundUser.uid}/${currentUser.uid}`), me);
+
+        try {
+            const chatId = getPrivateChatId(foundUser.uid, currentUser.uid);
+            await update(ref(database), {
+                [`privateChats/${chatId}/participants/${currentUser.uid}`]: true,
+                [`privateChats/${chatId}/participants/${foundUser.uid}`]: true
+            });
+        } catch (setupError) {
+            console.error("Both contact records were saved, but private chat setup failed:", setupError);
+            contactStatus.textContent = `${foundUser.profile.name || foundUser.profile.email} was added to both contact lists, but the private chat could not be initialized. Check the Realtime Database rules.`;
+            contactStatus.classList.add("error");
+            return;
+        }
 
         contactStatus.textContent = `${foundUser.profile.name || foundUser.profile.email} was added.`;
         contactStatus.classList.add("success");
-        contactEmail.value = "";
         openPrivateChat(foundUser.uid, foundUser.profile);
         setTimeout(() => closeContactModal(), 700);
     } catch (error) {
         console.error("Could not add contact:", error);
         contactStatus.textContent = error.code === "PERMISSION_DENIED"
-            ? "Firebase blocked adding the contact or creating the shared chat. Publish the latest database.rules.json rules, then try again."
+            ? "Firebase blocked writing one of the contact-list entries. Publish the latest database.rules.json rules, which allow the reciprocal contact entry, then try again."
             : `${error.code ? `${error.code}: ` : ""}${error.message || "Unknown Firebase error"}`;
         contactStatus.classList.add("error");
     } finally {
