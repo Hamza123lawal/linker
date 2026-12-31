@@ -14,6 +14,7 @@ import {
     getDatabase,
     get,
     limitToLast,
+    onDisconnect,
     off,
     onChildAdded,
     onChildRemoved,
@@ -26,6 +27,12 @@ import {
     set,
     update
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-database.js";
+import {
+    getDownloadURL,
+    getStorage,
+    ref as storageRef,
+    uploadBytes
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyABNZQgmI3ipEpMuwxsXWoyTGyMHnmnxMs",
@@ -42,12 +49,17 @@ const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 const database = getDatabase(app);
+const storage = getStorage(app);
 
 const loginBtn = document.getElementById("login-btn");
 const notificationBtn = document.getElementById("notification-btn");
 const userInfo = document.getElementById("user-info");
 const messageInput = document.getElementById("message-input");
 const sendBtn = document.getElementById("send-btn");
+const emojiBtn = document.getElementById("emoji-btn");
+const emojiPicker = document.getElementById("emoji-picker");
+const attachBtn = document.getElementById("attach-btn");
+const fileInput = document.getElementById("file-input");
 const chatBox = document.getElementById("chat-box");
 const conversationList = document.getElementById("conversation-list");
 const addContactOpen = document.getElementById("add-contact-open");
@@ -89,6 +101,10 @@ let activeCommunityListener = null;
 let activePrivateListener = null;
 let activePrivateRemovedListener = null;
 let stopContactsListener = null;
+let stopPresenceConnectionListener = null;
+let activePresenceConnectionRef = null;
+const presenceListeners = new Map();
+const presenceStates = new Map();
 const backgroundChatListeners = new Map();
 let backgroundListenerGeneration = 0;
 let notificationAudioContext = null;
@@ -99,6 +115,8 @@ let authMode = "signin";
 let selectedAvatarId = "notionists:linker-neutral-01";
 let pendingAvatarId = selectedAvatarId;
 let activeAvatarCategory = "feminine";
+const COMMON_EMOJIS = ["😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "🙂", "😉", "😍", "🥰", "😘", "😎", "🤔", "😭", "😢", "😡", "👍", "👎", "👏", "🙌", "🙏", "❤️", "💕", "🔥", "🎉", "✅", "👋", "🤝", "💯"];
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 const AVATAR_STYLES = {
     feminine: {
@@ -228,6 +246,26 @@ function renderAvatarGrid(category) {
     });
 }
 
+function renderEmojiPicker() {
+    emojiPicker.replaceChildren();
+    COMMON_EMOJIS.forEach(emoji => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "emoji-option";
+        button.textContent = emoji;
+        button.setAttribute("aria-label", `Insert ${emoji}`);
+        button.addEventListener("click", () => {
+            const start = messageInput.selectionStart ?? messageInput.value.length;
+            const end = messageInput.selectionEnd ?? start;
+            messageInput.setRangeText(emoji, start, end, "end");
+            messageInput.focus();
+            emojiPicker.hidden = true;
+            emojiBtn.setAttribute("aria-expanded", "false");
+        });
+        emojiPicker.append(button);
+    });
+}
+
 function renderCommunityItem() {
     const item = document.createElement("button");
     item.type = "button";
@@ -281,7 +319,8 @@ function renderConversationList(contacts) {
 
         const preview = document.createElement("span");
         preview.className = "conversation-preview";
-        preview.textContent = contact.email;
+        preview.textContent = "Offline";
+        preview.dataset.presenceFor = uid;
 
         const unreadBadge = document.createElement("span");
         unreadBadge.className = "unread-badge";
@@ -289,6 +328,9 @@ function renderConversationList(contacts) {
         updateUnreadBadge(unreadBadge, unreadCounts[uid] || 0);
 
         details.append(name, preview);
+        preview.classList.toggle("is-online", presenceStates.get(uid)?.online === true);
+        preview.classList.toggle("is-offline", presenceStates.get(uid)?.online !== true);
+        preview.textContent = formatPresence(presenceStates.get(uid));
         item.append(avatar, details, unreadBadge);
         item.addEventListener("click", () => openPrivateChat(uid, contact));
 
@@ -365,6 +407,95 @@ function updateActiveConversation() {
             ? item.dataset.chatType === "community"
             : item.dataset.chatType === "private" && item.dataset.chatId === selectedChat.chatId;
         item.classList.toggle("active", isActive);
+    });
+}
+
+function formatPresence(presence) {
+    if (presence?.online) return "Online";
+    const lastSeen = Number(presence?.lastSeen);
+    if (!lastSeen) return "Offline";
+    const elapsed = Date.now() - lastSeen;
+    if (elapsed < 60_000) return "Last seen just now";
+    if (elapsed < 3_600_000) return `Last seen ${Math.floor(elapsed / 60_000)}m ago`;
+    if (elapsed < 86_400_000) return `Last seen ${Math.floor(elapsed / 3_600_000)}h ago`;
+    return `Last seen ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(lastSeen)}`;
+}
+
+function applyPresence(uid, presence = {}) {
+    const online = presence.online === true || Object.keys(presence.connections || {}).length > 0;
+    const state = { online, lastSeen: presence.lastSeen || null };
+    presenceStates.set(uid, state);
+
+    conversationList.querySelectorAll(`[data-presence-for="${CSS.escape(uid)}"]`).forEach(element => {
+        element.textContent = formatPresence(state);
+        element.classList.toggle("is-online", online);
+        element.classList.toggle("is-offline", !online);
+    });
+
+    if (selectedChat.type === "private" && selectedChat.chatId === uid) {
+        chatStatus.replaceChildren();
+        const indicator = document.createElement("span");
+        indicator.className = `presence-indicator${online ? " is-online" : " is-offline"}`;
+        indicator.setAttribute("aria-hidden", "true");
+        chatStatus.append(indicator, document.createTextNode(formatPresence(state)));
+    }
+}
+
+function stopPresenceListeners() {
+    presenceListeners.forEach(listener => off(listener));
+    presenceListeners.clear();
+    presenceStates.clear();
+}
+
+function startPresenceListeners(contacts) {
+    stopPresenceListeners();
+    Object.keys(contacts || {}).forEach(uid => {
+        const presenceRef = ref(database, `presence/${uid}`);
+        presenceListeners.set(uid, presenceRef);
+        onValue(presenceRef, snapshot => applyPresence(uid, snapshot.val() || {}), error => {
+            console.error(`Could not load presence for contact ${uid}:`, error);
+            applyPresence(uid);
+        });
+    });
+}
+
+async function stopOwnPresence() {
+    stopPresenceConnectionListener?.();
+    stopPresenceConnectionListener = null;
+    if (!currentUser || !activePresenceConnectionRef) return;
+
+    const uid = currentUser.uid;
+    const connectionRef = activePresenceConnectionRef;
+    activePresenceConnectionRef = null;
+    try {
+        await remove(connectionRef);
+        const connectionsSnapshot = await get(ref(database, `presence/${uid}/connections`));
+        if (!connectionsSnapshot.exists()) {
+            await update(ref(database, `presence/${uid}`), { online: false, lastSeen: serverTimestamp() });
+        }
+    } catch (error) {
+        console.warn("Could not clean up online presence:", error);
+    }
+}
+
+function startOwnPresence(uid) {
+    const connectedRef = ref(database, ".info/connected");
+    stopPresenceConnectionListener = onValue(connectedRef, async snapshot => {
+        if (snapshot.val() !== true || currentUser?.uid !== uid) return;
+
+        const connectionsRef = ref(database, `presence/${uid}/connections`);
+        const connectionRef = push(connectionsRef);
+        const userPresenceRef = ref(database, `presence/${uid}`);
+        try {
+            await onDisconnect(connectionRef).remove();
+            await onDisconnect(userPresenceRef).update({ online: false, lastSeen: serverTimestamp() });
+            if (currentUser?.uid !== uid) return;
+            activePresenceConnectionRef = connectionRef;
+            await set(connectionRef, true);
+            await update(userPresenceRef, { online: true });
+        } catch (error) {
+            console.error("Could not update online presence:", error);
+        }
     });
 }
 
@@ -595,7 +726,7 @@ function openCommunityChat() {
         onChildAdded(messagesQuery, snapshot => {
             if (selectedChat.type !== "community") return;
             const data = snapshot.val();
-            if (data) displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "community");
+            if (data) displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "community", null, data.attachment);
         }, error => showMessageReadError(error, "community"));
         onChildRemoved(messagesQuery, snapshot => {
             if (selectedChat.type === "community") removeMessageDisplay(snapshot.key);
@@ -645,6 +776,7 @@ function openPrivateChat(otherUid, contact) {
 
     chatTitle.textContent = selectedChat.name;
     chatStatus.textContent = contact.email;
+    applyPresence(otherUid, presenceStates.get(otherUid) || {});
     headerTag.textContent = "PRIVATE";
     chatAvatar.replaceChildren(createAvatarImage(contact.avatarId || chooseDefaultAvatar(otherUid), "avatar-illustration"));
     makeWelcome(`Chat with ${selectedChat.name}`, "This conversation is private to you and this contact.");
@@ -659,7 +791,7 @@ function openPrivateChat(otherUid, contact) {
         const data = snapshot.val();
         if (data) {
             receivePrivateMessage(otherUid, data);
-            displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "private", chatId);
+            displayMessage(data.text, data.user, data.userId, data.timestamp, snapshot.key, "private", chatId, data.attachment);
         }
     }, error => showMessageReadError(error, "private", chatId));
     onChildRemoved(messagesQuery, snapshot => {
@@ -672,7 +804,7 @@ function openPrivateChat(otherUid, contact) {
     updateActiveConversation();
 }
 
-function displayMessage(message, userName, userId, timestamp, messageId, chatType, chatId = null) {
+function displayMessage(message, userName, userId, timestamp, messageId, chatType, chatId = null, attachment = null) {
     chatBox.querySelector(".welcome-message")?.remove();
 
     const messageElement = document.createElement("div");
@@ -690,7 +822,33 @@ function displayMessage(message, userName, userId, timestamp, messageId, chatTyp
     name.textContent = userName;
 
     const text = document.createElement("div");
-    text.textContent = message;
+    text.className = "message-text";
+    if (message) text.textContent = message;
+
+    if (attachment?.url) {
+        const fileLink = document.createElement("a");
+        fileLink.className = "message-attachment";
+        fileLink.href = attachment.url;
+        fileLink.target = "_blank";
+        fileLink.rel = "noopener noreferrer";
+        fileLink.download = attachment.name || "";
+        fileLink.textContent = `📎 ${attachment.name || "Download attachment"}`;
+
+        if (attachment.contentType?.startsWith("image/")) {
+            const imageLink = document.createElement("a");
+            imageLink.href = attachment.url;
+            imageLink.target = "_blank";
+            imageLink.rel = "noopener noreferrer";
+            imageLink.className = "message-image-link";
+            const image = document.createElement("img");
+            image.src = attachment.url;
+            image.alt = attachment.name || "Shared image";
+            image.loading = "lazy";
+            imageLink.append(image);
+            messageElement.append(imageLink);
+        }
+        messageElement.append(fileLink);
+    }
 
     const time = document.createElement("time");
     time.className = "message-time";
@@ -757,6 +915,54 @@ async function sendMessage() {
     }
 }
 
+async function uploadAndSendFile(file) {
+    if (!file || !currentUser) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+        window.alert("Files must be 10 MB or smaller.");
+        return;
+    }
+
+    attachBtn.disabled = true;
+    const originalStatus = chatStatus.textContent;
+    chatStatus.textContent = `Uploading ${file.name}…`;
+    try {
+        const fileId = crypto.randomUUID();
+        const safeName = file.name.replace(/[\\/]/g, "_").slice(0, 180);
+        const chatPath = selectedChat.type === "private"
+            ? `privateChats/${getPrivateChatId(selectedChat.chatId)}`
+            : "community";
+        const objectPath = `${chatPath}/${currentUser.uid}/${fileId}-${safeName}`;
+        const uploaded = await uploadBytes(storageRef(storage, objectPath), file, {
+            contentType: file.type || "application/octet-stream",
+            customMetadata: { ownerUid: currentUser.uid }
+        });
+        const url = await getDownloadURL(uploaded.ref);
+        const message = {
+            user: currentUser.displayName || currentUser.email,
+            userId: currentUser.uid,
+            text: "",
+            timestamp: serverTimestamp(),
+            attachment: {
+                name: safeName,
+                contentType: file.type || "application/octet-stream",
+                size: file.size,
+                url
+            }
+        };
+        const messagesPath = selectedChat.type === "private"
+            ? `privateChats/${getPrivateChatId(selectedChat.chatId)}/messages`
+            : "messages";
+        await set(push(ref(database, messagesPath)), message);
+    } catch (error) {
+        console.error("Could not upload attachment:", error);
+        window.alert(`Could not upload the file: ${error.code || error.message || "Check Firebase Storage rules."}`);
+    } finally {
+        chatStatus.textContent = originalStatus;
+        attachBtn.disabled = !currentUser;
+        fileInput.value = "";
+    }
+}
+
 function loadContacts() {
     stopContactsListener?.();
     stopContactsListener = null;
@@ -781,6 +987,7 @@ function loadContacts() {
         saveUnreadState();
         renderConversationList(contacts);
         startBackgroundChatListeners(contacts);
+        startPresenceListeners(contacts);
     }, error => {
         if (currentUser?.uid !== uid) return;
         console.error(error);
@@ -1039,6 +1246,19 @@ notificationBtn?.addEventListener("click", async () => {
 });
 
 sendBtn.addEventListener("click", sendMessage);
+emojiBtn.addEventListener("click", () => {
+    if (emojiPicker.childElementCount === 0) renderEmojiPicker();
+    emojiPicker.hidden = !emojiPicker.hidden;
+    emojiBtn.setAttribute("aria-expanded", String(!emojiPicker.hidden));
+});
+attachBtn.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => uploadAndSendFile(fileInput.files?.[0]));
+document.addEventListener("click", event => {
+    if (!emojiPicker.contains(event.target) && event.target !== emojiBtn) {
+        emojiPicker.hidden = true;
+        emojiBtn.setAttribute("aria-expanded", "false");
+    }
+});
 messageInput.addEventListener("keydown", event => {
     if (event.key === "Enter") sendMessage();
 });
@@ -1109,6 +1329,7 @@ onAuthStateChanged(auth, async user => {
     stopContactsListener?.();
     stopContactsListener = null;
     stopBackgroundChatListeners();
+    await stopOwnPresence();
     currentUser = user;
     updateNotificationButton();
     if (user && "Notification" in window && Notification.permission === "granted") {
@@ -1131,7 +1352,10 @@ onAuthStateChanged(auth, async user => {
         messageInput.disabled = true;
         messageInput.placeholder = "Sign in to send a message";
         sendBtn.disabled = true;
+        attachBtn.disabled = true;
+        emojiBtn.disabled = true;
         stopChatListeners();
+        stopPresenceListeners();
         renderConversationList({});
         openCommunityChat();
         openAuthModal();
@@ -1146,6 +1370,8 @@ onAuthStateChanged(auth, async user => {
     messageInput.disabled = false;
     messageInput.placeholder = "Type a message";
     sendBtn.disabled = false;
+    attachBtn.disabled = false;
+    emojiBtn.disabled = false;
 
     const email = (user.email || "").toLowerCase();
     let existingAvatarId = "";
@@ -1180,6 +1406,7 @@ onAuthStateChanged(auth, async user => {
     }
 
     loadContacts();
+    startOwnPresence(user.uid);
     openCommunityChat();
 });
 

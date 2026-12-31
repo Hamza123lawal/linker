@@ -20,6 +20,12 @@
         }
       }
     },
+    "presence": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid == $uid || root.child('contacts').child(auth.uid).child($uid).exists())",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
     "privateChats": {
       "$chatId": {
         ".read": "auth != null && data.child('participants').child(auth.uid).val() == true",
