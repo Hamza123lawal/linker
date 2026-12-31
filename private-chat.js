@@ -33,6 +33,11 @@ import {
     ref as storageRef,
     uploadBytes
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
+import {
+    getMessaging,
+    getToken,
+    isSupported
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-messaging.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyABNZQgmI3ipEpMuwxsXWoyTGyMHnmnxMs",
@@ -50,6 +55,7 @@ const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 const database = getDatabase(app);
 const storage = getStorage(app);
+const messagingVapidKey = document.querySelector('meta[name="firebase-messaging-vapid-key"]')?.content.trim() || "";
 
 const loginBtn = document.getElementById("login-btn");
 const notificationBtn = document.getElementById("notification-btn");
@@ -103,6 +109,9 @@ let activePrivateRemovedListener = null;
 let stopContactsListener = null;
 let stopPresenceConnectionListener = null;
 let activePresenceConnectionRef = null;
+let messaging = null;
+let activeMessagingToken = null;
+let pushNotificationsEnabled = false;
 const presenceListeners = new Map();
 const presenceStates = new Map();
 const backgroundChatListeners = new Map();
@@ -441,6 +450,10 @@ function applyPresence(uid, presence = {}) {
     }
 }
 
+window.setInterval(() => {
+    presenceStates.forEach((state, uid) => applyPresence(uid, state));
+}, 15_000);
+
 function stopPresenceListeners() {
     presenceListeners.forEach(listener => off(listener));
     presenceListeners.clear();
@@ -525,11 +538,79 @@ function updateNotificationButton() {
     const hasNotifications = "Notification" in window;
     const permission = hasNotifications ? Notification.permission : "unsupported";
     notificationBtn.hidden = !currentUser || (!hasNotifications && !(window.AudioContext || window.webkitAudioContext));
-    notificationBtn.textContent = permission === "granted" ? "Alerts on" : permission === "denied" ? "Sound only" : "Enable alerts";
+    notificationBtn.textContent = permission === "granted"
+        ? pushNotificationsEnabled ? "Push alerts on" : "Alerts on"
+        : permission === "denied" ? "Sound only" : "Enable alerts";
     notificationBtn.disabled = false;
     notificationBtn.title = permission === "denied"
         ? "Allow notifications for this site in your browser settings"
-        : "Get message alerts and sound while Linker is in the background";
+        : pushNotificationsEnabled
+            ? "Push alerts are enabled, including when Linker is closed"
+            : messagingVapidKey
+                ? "Enable browser alerts; push delivery also needs the Firebase messaging function deployed"
+                : "Enable browser alerts; add the Firebase Web Push certificate key to finish closed-app alerts";
+}
+
+async function messagingClient() {
+    if (!await isSupported()) return null;
+    messaging ||= getMessaging(app);
+    return messaging;
+}
+
+async function pushTokenKey(token) {
+    const bytes = new TextEncoder().encode(token);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function pushSubscriptionStorageKey(uid) {
+    return `linker:push-subscription:${uid}`;
+}
+
+async function ensurePushSubscription() {
+    if (!currentUser || !("Notification" in window) || Notification.permission !== "granted" || !messagingVapidKey) return false;
+    try {
+        const client = await messagingClient();
+        if (!client) return false;
+        const registration = messageNotificationRegistration || await navigator.serviceWorker.ready;
+        const token = await getToken(client, { vapidKey: messagingVapidKey, serviceWorkerRegistration: registration });
+        if (!token) return false;
+
+        const tokenKey = await pushTokenKey(token);
+        await set(ref(database, `pushTokens/${currentUser.uid}/${tokenKey}`), token);
+        activeMessagingToken = { uid: currentUser.uid, tokenKey };
+        localStorage.setItem(pushSubscriptionStorageKey(currentUser.uid), JSON.stringify(activeMessagingToken));
+        pushNotificationsEnabled = true;
+        updateNotificationButton();
+        return true;
+    } catch (error) {
+        pushNotificationsEnabled = false;
+        console.warn("Could not register closed-app push alerts:", error);
+        updateNotificationButton();
+        return false;
+    }
+}
+
+async function removePushSubscription() {
+    let subscription = activeMessagingToken;
+    if (!subscription) {
+        try {
+            const uid = currentUser?.uid;
+            subscription = uid ? JSON.parse(localStorage.getItem(pushSubscriptionStorageKey(uid)) || "null") : null;
+        } catch {
+            subscription = null;
+        }
+    }
+    if (!subscription?.uid || !subscription?.tokenKey) return;
+    const { uid, tokenKey } = subscription;
+    activeMessagingToken = null;
+    pushNotificationsEnabled = false;
+    localStorage.removeItem(pushSubscriptionStorageKey(uid));
+    try {
+        await remove(ref(database, `pushTokens/${uid}/${tokenKey}`));
+    } catch (error) {
+        console.warn("Could not remove this device's push subscription:", error);
+    }
 }
 
 async function enableMessageAlerts() {
@@ -549,6 +630,7 @@ async function enableMessageAlerts() {
         await permissionRequest;
     }
     await registerMessageNotificationWorker();
+    if ("Notification" in window && Notification.permission === "granted") await ensurePushSubscription();
     updateNotificationButton();
 }
 
@@ -594,11 +676,11 @@ function playMessageAlert() {
 function notifyIncomingMessage(message, contact, chatId) {
     if ((document.visibilityState === "visible" && document.hasFocus()) || !currentUser || message.userId === currentUser.uid) return;
 
-    const senderName = message.user || contact.name || contact.email || "A contact";
-    const messageText = String(message.text || "New message").slice(0, 120);
     playMessageAlert();
 
-    if ("Notification" in window && Notification.permission === "granted") {
+    if (!pushNotificationsEnabled && "Notification" in window && Notification.permission === "granted") {
+        const senderName = message.user || contact.name || contact.email || "A contact";
+        const messageText = String(message.text || "New message").slice(0, 120);
         const options = {
             body: messageText,
             icon: "./img/logo.png",
@@ -1228,6 +1310,7 @@ async function submitAuth(event) {
 
 loginBtn.addEventListener("click", async () => {
     if (currentUser) {
+        await removePushSubscription();
         await signOut(auth);
     } else {
         openAuthModal();
@@ -1330,6 +1413,7 @@ onAuthStateChanged(auth, async user => {
     stopContactsListener = null;
     stopBackgroundChatListeners();
     await stopOwnPresence();
+    if (!user) await removePushSubscription();
     currentUser = user;
     updateNotificationButton();
     if (user && "Notification" in window && Notification.permission === "granted") {
@@ -1408,6 +1492,20 @@ onAuthStateChanged(auth, async user => {
     loadContacts();
     startOwnPresence(user.uid);
     openCommunityChat();
+    const requestedChatUid = new URL(window.location.href).searchParams.get("openChat");
+    if (requestedChatUid) {
+        window.history.replaceState({}, "", window.location.pathname);
+        try {
+            const contactSnapshot = await get(ref(database, `contacts/${user.uid}/${requestedChatUid}`));
+            if (contactSnapshot.exists()) openPrivateChat(requestedChatUid, contactSnapshot.val());
+        } catch (error) {
+            console.warn("Could not open the contact from this notification:", error);
+        }
+    }
+    if ("Notification" in window && Notification.permission === "granted") {
+        await registerMessageNotificationWorker();
+        await ensurePushSubscription();
+    }
 });
 
 passwordResetBtn.addEventListener("click", () => {
